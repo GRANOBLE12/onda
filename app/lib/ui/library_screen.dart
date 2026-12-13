@@ -59,8 +59,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   child: Text('Tu música',
                       style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: c.text)),
                 ),
-                if (lib.loading)
-                  SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent)),
+                if (lib.loading) ...[
+                  SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent)),
+                  const SizedBox(width: 8),
+                ],
+                _roundIcon(Icons.shuffle_rounded, 'Aleatorio', () => player.shuffleAll(lib.tracks)),
+                const SizedBox(width: 8),
+                _roundIcon(Icons.bedtime_outlined, 'Temporizador para dormir', widget.onOpenSound),
               ],
             ),
             const SizedBox(height: 14),
@@ -73,22 +78,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 isDense: true,
               ),
             ),
-            const SizedBox(height: 14),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(children: [
-                _chip('Canciones', _View.songs),
-                _chip('Álbumes', _View.albums),
-                _chip('Artistas', _View.artists),
-              ]),
-            ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Row(children: [
-              Expanded(
-                child: _action(Icons.shuffle, 'Aleatorio', () => player.shuffleAll(lib.tracks)),
-              ),
-              const SizedBox(width: 10),
-              Expanded(child: _action(Icons.bedtime_outlined, 'Temporizador', widget.onOpenSound)),
+              _viewMenu(),
+              const Spacer(),
+              Text(_countLabel(tracks), style: TextStyle(fontSize: 13, color: c.muted)),
             ]),
             const SizedBox(height: 8),
           ]),
@@ -154,43 +148,68 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
   }
 
-  Widget _chip(String label, _View v) {
+  static const _viewLabels = {
+    _View.songs: ('Canciones', Icons.music_note_outlined),
+    _View.albums: ('Álbumes', Icons.album_outlined),
+    _View.artists: ('Artistas', Icons.person_outline),
+  };
+
+  String _countLabel(List<Track> tracks) {
+    if (_view == _View.songs) return '${tracks.length} canciones';
+    final n = _group(tracks, _view == _View.albums ? (t) => t.album : (t) => t.artist).length;
+    return _view == _View.albums ? '$n álbumes' : '$n artistas';
+  }
+
+  /// Botón desplegable para elegir cómo ver la biblioteca.
+  Widget _viewMenu() {
     final c = context.onda;
-    final on = _view == v;
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: ChoiceChip(
-        label: Text(label),
-        selected: on,
-        showCheckmark: false,
-        onSelected: (_) => setState(() => _view = v),
-        labelStyle: TextStyle(color: on ? c.onAccent : c.text, fontWeight: on ? FontWeight.w600 : FontWeight.w400),
-        selectedColor: c.accent,
-        backgroundColor: c.bg,
-        side: BorderSide(color: on ? c.accent : c.line),
-        shape: const StadiumBorder(),
-        materialTapTargetSize: MaterialTapTargetSize.padded,
+    final (label, icon) = _viewLabels[_view]!;
+    return PopupMenuButton<_View>(
+      tooltip: 'Ver por',
+      initialValue: _view,
+      onSelected: (v) => setState(() => _view = v),
+      color: c.surfaceHigh,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: c.line)),
+      position: PopupMenuPosition.under,
+      itemBuilder: (_) => [
+        for (final e in _viewLabels.entries)
+          PopupMenuItem(
+            value: e.key,
+            height: 48,
+            child: Row(children: [
+              Icon(e.value.$2, size: 20, color: e.key == _view ? c.accent : c.muted),
+              const SizedBox(width: 12),
+              Text(e.value.$1,
+                  style: TextStyle(color: e.key == _view ? c.accent : c.text, fontWeight: e.key == _view ? FontWeight.w600 : FontWeight.w400)),
+            ]),
+          ),
+      ],
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(999), border: Border.all(color: c.line)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 18, color: c.accent),
+          const SizedBox(width: 8),
+          Text(label, style: TextStyle(color: c.text, fontWeight: FontWeight.w600)),
+          const SizedBox(width: 4),
+          Icon(Icons.keyboard_arrow_down_rounded, color: c.muted),
+        ]),
       ),
     );
   }
 
-  Widget _action(IconData icon, String label, VoidCallback onTap) {
+  Widget _roundIcon(IconData icon, String tooltip, VoidCallback onTap) {
     final c = context.onda;
-    return Material(
-      color: c.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: c.line)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: SizedBox(
-          height: 52,
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(icon, color: c.accent, size: 20),
-            const SizedBox(width: 10),
-            Text(label, style: TextStyle(color: c.text, fontWeight: FontWeight.w500)),
-          ]),
-        ),
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onTap,
+      style: IconButton.styleFrom(
+        backgroundColor: c.surface,
+        minimumSize: const Size(48, 48),
+        shape: CircleBorder(side: BorderSide(color: c.line)),
       ),
+      icon: Icon(icon, color: c.accent),
     );
   }
 }
