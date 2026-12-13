@@ -39,19 +39,50 @@ final themeProvider = NotifierProvider<ThemeNotifier, OndaThemeId>(ThemeNotifier
 
 // ---- Biblioteca ----
 class LibraryState {
-  const LibraryState({this.tracks = const [], this.loading = true, this.permissionDenied = false, this.error});
+  const LibraryState({
+    this.tracks = const [],
+    this.all = const [],
+    this.hiddenFolders = const {},
+    this.loading = true,
+    this.permissionDenied = false,
+    this.error,
+  });
 
+  /// Canciones visibles (sin las carpetas ocultas).
   final List<Track> tracks;
+
+  /// Todas las canciones encontradas, para la pantalla de carpetas.
+  final List<Track> all;
+  final Set<String> hiddenFolders;
   final bool loading;
   final bool permissionDenied;
   final String? error;
 
-  LibraryState copyWith({List<Track>? tracks, bool? loading, bool? permissionDenied, String? error}) => LibraryState(
+  LibraryState copyWith({
+    List<Track>? tracks,
+    List<Track>? all,
+    Set<String>? hiddenFolders,
+    bool? loading,
+    bool? permissionDenied,
+    String? error,
+  }) =>
+      LibraryState(
         tracks: tracks ?? this.tracks,
+        all: all ?? this.all,
+        hiddenFolders: hiddenFolders ?? this.hiddenFolders,
         loading: loading ?? this.loading,
         permissionDenied: permissionDenied ?? this.permissionDenied,
         error: error,
       );
+
+  /// Carpetas con su número de canciones, ordenadas por cantidad.
+  List<MapEntry<String, int>> get folders {
+    final m = <String, int>{};
+    for (final t in all) {
+      m[t.folder] = (m[t.folder] ?? 0) + 1;
+    }
+    return m.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+  }
 }
 
 class LibraryNotifier extends Notifier<LibraryState> {
@@ -63,13 +94,27 @@ class LibraryNotifier extends Notifier<LibraryState> {
     return const LibraryState();
   }
 
-  void _publish(List<Track> tracks) {
+  static const _kHidden = 'hidden_folders';
+
+  Set<String> _hidden() => (ref.read(prefsProvider).getStringList(_kHidden) ?? const <String>[]).toSet();
+
+  void _publish(List<Track> all) {
+    final hidden = _hidden();
+    final tracks = all.where((t) => !hidden.contains(t.folder)).toList(growable: false);
     ref.read(libraryHolderProvider).tracks = tracks;
-    state = state.copyWith(tracks: tracks, loading: false, permissionDenied: false);
+    state = state.copyWith(tracks: tracks, all: all, hiddenFolders: hidden, loading: false, permissionDenied: false);
     if (!_restored && tracks.isNotEmpty) {
       _restored = true;
       ref.read(playerProvider).handler.restore();
     }
+  }
+
+  /// Muestra u oculta una carpeta en la biblioteca.
+  Future<void> setFolderVisible(String folder, bool visible) async {
+    final hidden = _hidden();
+    visible ? hidden.remove(folder) : hidden.add(folder);
+    await ref.read(prefsProvider).setStringList(_kHidden, hidden.toList());
+    _publish(state.all);
   }
 
   Future<void> load() async {

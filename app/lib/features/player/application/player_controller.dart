@@ -102,6 +102,21 @@ class EqualizerController extends ChangeNotifier {
 
   EqPreset get preset => EqPreset.all.firstWhere((p) => p.id == presetId, orElse: () => EqPreset.all.first);
 
+  /// Bandas típicas de Android, para mostrar el ecualizador desde el inicio.
+  /// Cuando suena la primera canción se reemplazan por las reales del teléfono.
+  static const _fallback = EqInfo(minDb: -15, maxDb: 15, bands: [
+    EqBandInfo(centerHz: 60, gain: 0),
+    EqBandInfo(centerHz: 230, gain: 0),
+    EqBandInfo(centerHz: 910, gain: 0),
+    EqBandInfo(centerHz: 3600, gain: 0),
+    EqBandInfo(centerHz: 14000, gain: 0),
+  ]);
+
+  EqInfo get displayInfo => info ?? _fallback;
+
+  /// true cuando el ecualizador real del teléfono ya está conectado.
+  bool get live => info != null;
+
   /// Se llama cuando ya hay audio cargado (antes no existe el ecualizador).
   Future<void> refresh() async {
     info = await _engine.equalizerInfo();
@@ -126,8 +141,8 @@ class EqualizerController extends ChangeNotifier {
   }
 
   double bandValue(int i) {
-    final inf = info;
-    if (inf == null || !enabled) return 0;
+    final inf = displayInfo;
+    if (!enabled) return 0;
     return preset.valueFor(i, inf.bands.length) / 10 * inf.maxDb;
   }
 
@@ -135,7 +150,7 @@ class EqualizerController extends ChangeNotifier {
     try {
       await _engine.setEqualizerEnabled(enabled);
       final inf = info ?? await _engine.equalizerInfo();
-      if (inf == null) return;
+      if (inf == null) return; // Se aplicará al sonar la primera canción.
       info = inf;
       for (var i = 0; i < inf.bands.length; i++) {
         await _engine.setBandGain(i, enabled ? bandValue(i) : 0);

@@ -9,6 +9,7 @@ class Track {
     required this.duration,
     required this.uri,
     required this.dateAdded,
+    this.folder = '',
   });
 
   final int id;
@@ -20,6 +21,9 @@ class Track {
   final String uri;
   final int dateAdded;
 
+  /// Carpeta donde está el archivo (por ejemplo "Music" o "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Audio").
+  final String folder;
+
   factory Track.fromMap(Map<dynamic, dynamic> m) => Track(
         id: (m['id'] as num).toInt(),
         title: _clean(m['title'], 'Sin título'),
@@ -29,6 +33,7 @@ class Track {
         duration: Duration(milliseconds: (m['duration'] as num?)?.toInt() ?? 0),
         uri: m['uri'] as String,
         dateAdded: (m['dateAdded'] as num?)?.toInt() ?? 0,
+        folder: (m['folder'] as String?) ?? '',
       );
 
   Map<String, Object?> toMap() => {
@@ -40,6 +45,7 @@ class Track {
         'duration': duration.inMilliseconds,
         'uri': uri,
         'dateAdded': dateAdded,
+        'folder': folder,
       };
 
   static String _clean(Object? v, String fallback) {

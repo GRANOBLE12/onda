@@ -6,6 +6,7 @@ import '../core/palette.dart';
 import '../core/providers.dart';
 import '../features/player/application/player_controller.dart';
 import '../features/player/domain/playback_mode.dart';
+import 'sound_screen.dart';
 import 'widgets/artwork.dart';
 import 'widgets/visualizer.dart';
 
@@ -82,6 +83,19 @@ class PlayerScreen extends ConsumerWidget {
                           const SizedBox(height: 14),
                           Row(children: [
                             Expanded(child: _SleepButton(player: player)),
+                            const SizedBox(width: 10),
+                            IconButton(
+                              tooltip: 'Ecualizador',
+                              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                                builder: (_) => Scaffold(appBar: AppBar(), body: const SoundScreen()),
+                              )),
+                              style: IconButton.styleFrom(
+                                backgroundColor: c.surface,
+                                minimumSize: const Size(48, 48),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.line)),
+                              ),
+                              icon: Icon(Icons.equalizer, color: c.text),
+                            ),
                             const SizedBox(width: 10),
                             IconButton(
                               tooltip: 'Cola de reproducción',

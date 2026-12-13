@@ -49,19 +49,21 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
-    // Formatos de música aceptados: MP3, M4A/AAC, FLAC y WAV.
-    // Se excluye OGG/OPUS, que es el formato de las notas de voz de WhatsApp y Telegram.
+    // Formatos de música aceptados: MP3, M4A/AAC, FLAC, WAV y OGG/OPUS
+    // (la música que se comparte por WhatsApp a veces llega en OPUS).
     private val musicMimeTypes = listOf(
         "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac",
         "audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav",
+        "audio/ogg", "audio/opus", "application/ogg",
     )
 
-    // Carpetas que guardan audios que no son música (mensajería, grabadoras, llamadas, tonos).
+    // Carpetas que nunca son música: notas de voz, grabadoras, llamadas y tonos.
+    // La música compartida por WhatsApp o Telegram (carpeta "WhatsApp Audio") sí se muestra;
+    // el usuario puede ocultar cualquier carpeta desde Sonido › Carpetas de música.
     private val excludedPathParts = listOf(
-        "whatsapp", "telegram", "messenger", "signal", "viber", "instagram", "facebook",
+        "voice notes", "voice", "notas de voz", "audio notes", "notas de audio",
         "recording", "recorder", "grabacion", "grabaciones", "grabadora", "grabadas",
         "callrec", "call_rec", "call recording", "/call/", "llamada",
-        "voice", "voz", "notas de audio", "audio notes",
         "ringtone", "notification", "alarm", "/sounds/", "tonos", "audiobook", "podcast",
     )
 
@@ -109,9 +111,12 @@ class MainActivity : AudioServiceActivity() {
                 val path = "/" + (c.getString(iPath) ?: "").lowercase()
                 if (excludedPathParts.any { path.contains(it) }) continue
                 val id = c.getLong(iId)
+                val raw = c.getString(iPath) ?: ""
+                val folder = if (usesRelativePath) raw.trimEnd('/') else raw.substringBeforeLast('/', "").substringAfter("/0/")
                 out.add(
                     mapOf(
                         "id" to id,
+                        "folder" to folder,
                         "title" to c.getString(iTitle),
                         "artist" to c.getString(iArtist),
                         "album" to c.getString(iAlbum),

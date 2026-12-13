@@ -24,6 +24,26 @@ class SoundScreen extends ConsumerWidget {
         _Card(child: _SleepPanel(timer: player.sleep)),
         const SizedBox(height: 14),
         _Card(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FoldersScreen())),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    _Title(icon: Icons.folder_outlined, text: 'Carpetas de música'),
+                    const SizedBox(height: 4),
+                    Text('Elige qué carpetas aparecen en tu biblioteca.', style: TextStyle(fontSize: 13, color: c.muted)),
+                  ]),
+                ),
+                Icon(Icons.chevron_right, color: c.muted),
+              ]),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        _Card(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _Title(icon: Icons.palette_outlined, text: 'Apariencia'),
             const SizedBox(height: 12),
@@ -98,22 +118,22 @@ class _EqualizerPanel extends StatelessWidget {
     return ListenableBuilder(
       listenable: eq,
       builder: (context, _) {
-        final info = eq.info;
+        final info = eq.displayInfo;
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _Title(
             icon: Icons.equalizer,
             text: 'Ecualizador',
             trailing: Semantics(
               label: 'Activar ecualizador',
-              child: Switch(value: eq.enabled, onChanged: info == null ? null : eq.setEnabled),
+              child: Switch(value: eq.enabled, onChanged: eq.setEnabled),
             ),
           ),
           const SizedBox(height: 4),
           Text(
-            info == null ? 'Reproduce una canción para activarlo.' : (eq.enabled ? 'Perfil: ${eq.preset.name}' : 'Desactivado'),
+            eq.enabled ? 'Perfil: ${eq.preset.name}' : 'Desactivado. Elige un perfil para activarlo.',
             style: TextStyle(fontSize: 13, color: c.muted),
           ),
-          if (info != null) ...[
+          ...[
             const SizedBox(height: 16),
             SizedBox(
               height: 190,
@@ -139,7 +159,7 @@ class _EqualizerPanel extends StatelessWidget {
                 label: Text(p.name),
                 selected: eq.enabled && eq.presetId == p.id,
                 showCheckmark: false,
-                onSelected: info == null ? null : (_) => eq.choose(p),
+                onSelected: (_) => eq.choose(p),
                 selectedColor: c.accent,
                 labelStyle: TextStyle(color: eq.enabled && eq.presetId == p.id ? c.onAccent : c.text),
                 backgroundColor: c.bg,
@@ -264,6 +284,53 @@ class _SleepPanel extends StatelessWidget {
           Text(text, style: TextStyle(fontSize: 13, color: active != null ? c.accent : c.muted)),
         ]);
       },
+    );
+  }
+}
+
+
+/// Lista de carpetas con música, para mostrar u ocultar cada una.
+class FoldersScreen extends ConsumerWidget {
+  const FoldersScreen({super.key});
+
+  static String nameOf(String folder) {
+    final f = folder.toLowerCase();
+    if (f.contains('whatsapp')) return 'WhatsApp (música compartida)';
+    if (f.contains('telegram')) return 'Telegram';
+    if (folder.isEmpty) return 'Memoria principal';
+    final parts = folder.split('/').where((p) => p.isNotEmpty).toList();
+    return parts.isEmpty ? folder : parts.last;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.onda;
+    final lib = ref.watch(libraryProvider);
+    final folders = lib.folders;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Carpetas de música')),
+      body: folders.isEmpty
+          ? Center(child: Text('No se encontraron carpetas con música.', style: TextStyle(color: c.muted)))
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 24),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                  child: Text(
+                    'Las notas de voz, grabaciones y tonos ya se ocultan solos. Apaga cualquier carpeta que no quieras ver.',
+                    style: TextStyle(color: c.muted, height: 1.4),
+                  ),
+                ),
+                for (final f in folders)
+                  SwitchListTile(
+                    value: !lib.hiddenFolders.contains(f.key),
+                    onChanged: (v) => ref.read(libraryProvider.notifier).setFolderVisible(f.key, v),
+                    title: Text(nameOf(f.key), style: TextStyle(color: c.text, fontWeight: FontWeight.w600)),
+                    subtitle: Text('${f.value} canciones · ${f.key.isEmpty ? '/' : f.key}',
+                        maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 12)),
+                  ),
+              ],
+            ),
     );
   }
 }
