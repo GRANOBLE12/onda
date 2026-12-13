@@ -37,7 +37,8 @@ jobs:
           flutter pub add just_audio audio_service audio_session flutter_riverpod sqflite path shared_preferences permission_handler
           F=android/app/build.gradle.kts; [ -f "$F" ] || F=android/app/build.gradle
           sed -i -E 's/minSdk(Version)?[[:space:]]*=?[[:space:]]*flutter\.minSdkVersion/minSdk = 24/' "$F"
-          echo "--- minSdk ---"; grep -n "minSdk" "$F"
+          sed -i -E 's/compileSdk(Version)?[[:space:]]*=?[[:space:]]*flutter\.compileSdkVersion/compileSdk = 37/' "$F"
+          echo "--- SDK ---"; grep -nE "minSdk|compileSdk|targetSdk" "$F"
           echo "--- versiones ---"
           grep -A2 -E '^  (just_audio|audio_service|audio_session|flutter_riverpod|sqflite|shared_preferences|permission_handler):' pubspec.lock | grep -E '^  [a-z_]+:|version' || true
 
