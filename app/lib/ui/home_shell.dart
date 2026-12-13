@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/palette.dart';
 import '../core/providers.dart';
-import '../features/system/battery_service.dart';
 import 'library_screen.dart';
 import 'playlists_screen.dart';
 import 'sound_screen.dart';
@@ -27,49 +26,9 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // Primero el ajuste de batería (solo una vez); después, las actualizaciones.
-    Future.delayed(const Duration(milliseconds: 1500), () async {
-      await _askBatteryOnce();
-      await _checkUpdates();
-    });
-  }
-
-  Future<void> _askBatteryOnce() async {
-    final prefs = ref.read(prefsProvider);
-    if (prefs.getBool('battery_asked') ?? false) return;
-    final battery = ref.read(batteryServiceProvider);
-    if (await battery.isUnrestricted() || !mounted || _dialogOpen) return;
-    await prefs.setBool('battery_asked', true);
-    final tip = BatteryService.extraTipFor(await battery.manufacturer());
-    if (!mounted) return;
-    _dialogOpen = true;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        final c = ctx.onda;
-        return AlertDialog(
-          icon: Icon(Icons.battery_charging_full, color: c.accent, size: 32),
-          title: const Text('Que la música no se corte'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Para que siga sonando con la pantalla apagada, permite que Música funcione sin restricciones de batería.',
-                style: TextStyle(color: c.text, height: 1.4)),
-            const SizedBox(height: 10),
-            Text(tip, style: TextStyle(color: c.muted, fontSize: 13, height: 1.4)),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Ahora no')),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                battery.requestUnrestricted();
-              },
-              child: const Text('Permitir'),
-            ),
-          ],
-        );
-      },
-    );
-    _dialogOpen = false;
+    // Busca actualizaciones unos segundos después de abrir, sin frenar el arranque.
+    // (El ajuste de batería no se pide solo: está en Sonido › Pantalla apagada, por si hace falta.)
+    Future.delayed(const Duration(seconds: 3), _checkUpdates);
   }
 
   @override
