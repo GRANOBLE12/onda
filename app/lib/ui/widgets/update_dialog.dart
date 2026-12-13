@@ -109,6 +109,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             const SizedBox(height: 12),
             Text(_message!, style: TextStyle(color: c.accent, fontSize: 13, height: 1.4)),
           ],
+          const SizedBox(height: 18),
+          Center(
+            child: Text('Propiedad de Andrés Granoble',
+                style: TextStyle(fontSize: 11, letterSpacing: 0.3, color: c.muted.withValues(alpha: 0.45))),
+          ),
         ],
       ),
       actions: [
