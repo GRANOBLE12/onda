@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../features/library/domain/track.dart';
 import '../features/library/domain/track_repository.dart';
+import '../features/lyrics/lyrics_repository.dart';
 import '../features/player/application/player_controller.dart';
 import '../features/playlists/data/playlist_repository.dart';
 import '../features/system/battery_service.dart';
@@ -14,6 +15,7 @@ import 'palette.dart';
 final prefsProvider = Provider<SharedPreferences>((ref) => throw UnimplementedError());
 final trackRepoProvider = Provider<TrackRepository>((ref) => throw UnimplementedError());
 final playlistRepoProvider = Provider<PlaylistRepository>((ref) => throw UnimplementedError());
+final lyricsRepoProvider = Provider<LyricsRepository>((ref) => throw UnimplementedError());
 final playerProvider = Provider<PlayerController>((ref) => throw UnimplementedError());
 final updateServiceProvider = Provider<UpdateService>((ref) => UpdateService());
 final batteryServiceProvider = Provider<BatteryService>((ref) => BatteryService());
@@ -111,6 +113,16 @@ class LibraryNotifier extends Notifier<LibraryState> {
       _restored = true;
       ref.read(playerProvider).handler.restore();
     }
+  }
+
+  /// Guarda el nombre corregido y actualiza la lista al instante.
+  Future<Track> editTrack(Track track, {required String title, required String artist, required String album}) async {
+    final edited = await ref.read(trackRepoProvider).saveEdit(track, title: title, artist: artist, album: album);
+    final all = [for (final t in state.all) t.id == edited.id ? edited : t]
+      ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    _publish(all);
+    ref.read(playerProvider).handler.refreshTrack(edited);
+    return edited;
   }
 
   /// Muestra u oculta una carpeta en la biblioteca.

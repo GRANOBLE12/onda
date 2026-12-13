@@ -60,6 +60,19 @@
             </intent-filter>
         </receiver>
 
+        <!-- Widget de la pantalla de inicio -->
+        <receiver
+            android:name=".MusicaWidget"
+            android:exported="false"
+            android:label="Música">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/musica_widget_info"/>
+        </receiver>
+
         <!-- Declara la app como reproductor para Android Auto -->
         <meta-data
             android:name="com.google.android.gms.car.application"

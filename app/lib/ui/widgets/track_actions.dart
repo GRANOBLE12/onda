@@ -29,6 +29,14 @@ Future<void> showTrackActions(BuildContext context, WidgetRef ref, Track track) 
               },
             ),
             ListTile(
+              leading: Icon(Icons.edit_outlined, color: c.accent),
+              title: const Text('Editar nombre y artista'),
+              onTap: () {
+                Navigator.pop(ctx);
+                editTrackInfo(context, ref, track);
+              },
+            ),
+            ListTile(
               leading: Icon(Icons.playlist_add, color: c.accent),
               title: const Text('Agregar a una lista'),
               onTap: () {
@@ -109,4 +117,50 @@ Future<String?> askName(BuildContext context, {required String title, String ini
       ],
     ),
   );
+}
+
+
+/// Formulario para corregir título, artista y álbum (útil con los "AUD-2026…" de WhatsApp).
+Future<void> editTrackInfo(BuildContext context, WidgetRef ref, Track track) async {
+  final title = TextEditingController(text: track.title);
+  final artist = TextEditingController(text: track.artist == 'Artista desconocido' ? '' : track.artist);
+  final album = TextEditingController(text: track.album == 'Álbum desconocido' ? '' : track.album);
+  final saved = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Editar canción'),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: title,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Nombre de la canción'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: artist,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(labelText: 'Artista'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: album,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Álbum (opcional)'),
+          ),
+          const SizedBox(height: 10),
+          Text('Con el nombre y artista correctos la app encuentra la letra.',
+              style: TextStyle(fontSize: 12, color: ctx.onda.muted)),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
+      ],
+    ),
+  );
+  if (saved != true) return;
+  await ref.read(libraryProvider.notifier).editTrack(track, title: title.text, artist: artist.text, album: album.text);
+  if (context.mounted) _toast(context, 'Canción actualizada');
 }

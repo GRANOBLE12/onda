@@ -6,6 +6,7 @@ import '../core/palette.dart';
 import '../core/providers.dart';
 import '../features/player/application/player_controller.dart';
 import '../features/player/domain/playback_mode.dart';
+import 'lyrics_screen.dart';
 import 'sound_screen.dart';
 import 'widgets/artwork.dart';
 import 'widgets/visualizer.dart';
@@ -180,7 +181,12 @@ class _TopBar extends StatelessWidget {
             Text('Música', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.text)),
           ]),
         ),
-        const SizedBox(width: 48),
+        IconButton(
+          tooltip: 'Ver letra',
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LyricsScreen())),
+          style: IconButton.styleFrom(backgroundColor: c.surface, minimumSize: const Size(48, 48)),
+          icon: Icon(Icons.lyrics_outlined, color: c.text),
+        ),
       ]),
     );
   }

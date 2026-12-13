@@ -2,4 +2,4 @@
 <!-- Evita que la compilación borre recursos que se piden por nombre desde Dart
      (el ícono de la notificación lo carga audio_service con getIdentifier). -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_stat_musica,@drawable/ic_launcher_foreground,@drawable/ic_launcher_monochrome,@mipmap/ic_launcher,@mipmap/ic_launcher_round" />
+    tools:keep="@drawable/ic_stat_musica,@drawable/ic_launcher_foreground,@drawable/ic_launcher_monochrome,@mipmap/ic_launcher,@mipmap/ic_launcher_round,@layout/musica_widget,@drawable/ic_w_play,@drawable/ic_w_pause,@drawable/ic_w_next,@drawable/ic_w_prev,@drawable/widget_bg,@drawable/widget_play_bg" />

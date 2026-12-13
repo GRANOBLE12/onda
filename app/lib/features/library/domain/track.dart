@@ -36,6 +36,18 @@ class Track {
         folder: (m['folder'] as String?) ?? '',
       );
 
+  Track copyWith({String? title, String? artist, String? album}) => Track(
+        id: id,
+        title: title ?? this.title,
+        artist: artist ?? this.artist,
+        album: album ?? this.album,
+        albumId: albumId,
+        duration: duration,
+        uri: uri,
+        dateAdded: dateAdded,
+        folder: folder,
+      );
+
   Map<String, Object?> toMap() => {
         'id': id,
         'title': title,

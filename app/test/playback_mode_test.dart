@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onda/features/library/domain/track.dart';
+import 'package:onda/features/lyrics/lyrics_repository.dart';
 import 'package:onda/features/player/application/player_controller.dart';
 import 'package:onda/features/player/domain/playback_mode.dart';
 import 'package:onda/features/updates/update_service.dart';
@@ -62,6 +63,20 @@ void main() {
       expect(UpdateInfo.marker.hasMatch('Arreglo grave [obligatoria]'), isTrue);
       expect(UpdateInfo.marker.hasMatch('[ OBLIGATORIO ] cambio'), isTrue);
       expect(UpdateInfo.marker.hasMatch('Mejoras normales'), isFalse);
+    });
+  });
+
+  group('Letras LRC', () {
+    test('lee tiempos y ubica la línea actual', () {
+      final lines = Lyrics.parseLrc('[ar:x]\n[00:01.50] Primera\n[00:04.00]Segunda\n[01:02.3] Tercera');
+      expect(lines.length, 3);
+      expect(lines[0].time, const Duration(seconds: 1, milliseconds: 500));
+      expect(lines[2].time, const Duration(minutes: 1, seconds: 2, milliseconds: 300));
+      final l = Lyrics(lines: lines, source: 'manual');
+      expect(l.indexAt(Duration.zero), -1);
+      expect(l.indexAt(const Duration(seconds: 2)), 0);
+      expect(l.indexAt(const Duration(seconds: 10)), 1);
+      expect(l.indexAt(const Duration(minutes: 5)), 2);
     });
   });
 }

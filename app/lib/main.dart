@@ -8,6 +8,7 @@ import 'core/local_db.dart';
 import 'core/palette.dart';
 import 'core/providers.dart';
 import 'features/library/data/track_repository_impl.dart';
+import 'features/lyrics/lyrics_repository.dart';
 import 'features/player/application/onda_audio_handler.dart';
 import 'features/player/application/player_controller.dart';
 import 'features/player/data/just_audio_engine.dart';
@@ -51,6 +52,7 @@ Future<void> main() async {
       prefsProvider.overrideWithValue(prefs),
       trackRepoProvider.overrideWithValue(tracks),
       playlistRepoProvider.overrideWithValue(lists),
+      lyricsRepoProvider.overrideWithValue(LyricsRepository(db)),
       libraryHolderProvider.overrideWithValue(holder),
       playerProvider.overrideWithValue(player),
     ],

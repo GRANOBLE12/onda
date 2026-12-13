@@ -12,7 +12,7 @@ class LocalDb {
     final path = p.join(await getDatabasesPath(), 'onda.db');
     final db = await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         final batch = db.batch();
         batch.execute('CREATE TABLE tracks(id INTEGER PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, '
@@ -23,6 +23,7 @@ class LocalDb {
         batch.execute('CREATE TABLE playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, createdAt INTEGER NOT NULL)');
         batch.execute('CREATE TABLE playlist_tracks(playlistId INTEGER NOT NULL, trackId INTEGER NOT NULL, '
             'position INTEGER NOT NULL, PRIMARY KEY(playlistId, trackId))');
+        _createV3(batch);
         await batch.commit(noResult: true);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
@@ -31,8 +32,20 @@ class LocalDb {
         if (oldVersion < 2) {
           await db.execute("ALTER TABLE tracks ADD COLUMN folder TEXT NOT NULL DEFAULT ''");
         }
+        // v3: nombres corregidos por la persona y letras guardadas.
+        if (oldVersion < 3) {
+          final batch = db.batch();
+          _createV3(batch);
+          await batch.commit(noResult: true);
+        }
       },
     );
     return LocalDb._(db);
+  }
+
+  static void _createV3(Batch batch) {
+    batch.execute('CREATE TABLE IF NOT EXISTS track_edits(trackId INTEGER PRIMARY KEY, title TEXT, artist TEXT, album TEXT)');
+    batch.execute('CREATE TABLE IF NOT EXISTS lyrics(trackId INTEGER PRIMARY KEY, synced TEXT, plain TEXT, '
+        'source TEXT NOT NULL, savedAt INTEGER NOT NULL)');
   }
 }

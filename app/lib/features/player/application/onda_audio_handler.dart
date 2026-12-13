@@ -74,6 +74,15 @@ class OndaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     await setRepeatKind(rep);
   }
 
+  /// Una canción cambió de nombre: se actualiza en la cola, la notificación y el carro.
+  void refreshTrack(Track edited) {
+    final i = _tracks.indexWhere((t) => t.id == edited.id);
+    if (i < 0) return;
+    _tracks = List.unmodifiable([for (final t in _tracks) t.id == edited.id ? edited : t]);
+    queue.add([for (final t in _tracks) toMediaItem(t)]);
+    if (currentTrack?.id == edited.id) mediaItem.add(toMediaItem(edited));
+  }
+
   void _onIndex(int? i) {
     if (i == null || i < 0 || i >= _tracks.length) return;
     final t = _tracks[i];

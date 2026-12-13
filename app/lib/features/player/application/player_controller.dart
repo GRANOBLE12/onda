@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../library/domain/track.dart';
@@ -300,6 +301,9 @@ class PlayerController {
       : sleep = SleepTimer(handler, _engine),
         equalizer = EqualizerController(_engine, prefs),
         autoResume = AutoResume(handler, prefs) {
+    // El widget de inicio se actualiza cuando cambia la canción o play/pausa.
+    handler.mediaItem.listen((_) => _syncWidget());
+    handler.playbackState.listen((_) => _syncWidget());
     _engine.snapshots.listen((s) {
       if (!_eqReady && s.processing == EngineProcessing.ready) {
         _eqReady = true;
@@ -314,6 +318,23 @@ class PlayerController {
   final EqualizerController equalizer;
   final AutoResume autoResume;
   bool _eqReady = false;
+
+  static const _system = MethodChannel('onda/system');
+  String _lastWidget = '';
+
+  void _syncWidget() {
+    final t = handler.currentTrack;
+    final playing = handler.playbackState.value.playing;
+    final key = '${t?.id}|${t?.title}|${t?.artist}|$playing';
+    if (t == null || key == _lastWidget) return;
+    _lastWidget = key;
+    _system.invokeMethod<void>('updateWidget', {
+      'trackId': t.id,
+      'title': t.title,
+      'artist': t.artist,
+      'playing': playing,
+    }).catchError((Object _) {});
+  }
 
   Stream<MediaItem?> get mediaItem => handler.mediaItem;
   Stream<PlaybackState> get state => handler.playbackState;

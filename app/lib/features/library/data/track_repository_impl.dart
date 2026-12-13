@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
+import 'package:sqflite/sqflite.dart';
 
 import '../../../core/local_db.dart';
 import '../domain/track.dart';
@@ -33,12 +34,40 @@ class TrackRepositoryImpl implements TrackRepository {
   @override
   Future<List<Track>> cached() async {
     final rows = await _db.db.query('tracks', orderBy: 'title COLLATE NOCASE');
-    return rows.map(Track.fromMap).toList(growable: false);
+    return _withEdits(rows.map(Track.fromMap).toList());
+  }
+
+  /// Aplica los nombres corregidos y reordena por título.
+  Future<List<Track>> _withEdits(List<Track> tracks) async {
+    final rows = await _db.db.query('track_edits');
+    if (rows.isEmpty) return List.unmodifiable(tracks);
+    final edits = {for (final r in rows) r['trackId'] as int: r};
+    final out = [
+      for (final t in tracks)
+        if (edits[t.id] case final e?)
+          t.copyWith(title: e['title'] as String?, artist: e['artist'] as String?, album: e['album'] as String?)
+        else
+          t,
+    ]..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    return List.unmodifiable(out);
+  }
+
+  @override
+  Future<Track> saveEdit(Track track, {required String title, required String artist, required String album}) async {
+    String? clean(String v) => v.trim().isEmpty ? null : v.trim();
+    await _db.db.insert(
+      'track_edits',
+      {'trackId': track.id, 'title': clean(title), 'artist': clean(artist), 'album': clean(album)},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    // La letra guardada pudo ser de otra canción con el nombre viejo: se busca de nuevo.
+    await _db.db.delete('lyrics', where: 'trackId = ? AND source = ?', whereArgs: [track.id, 'lrclib']);
+    return track.copyWith(title: clean(title), artist: clean(artist), album: clean(album));
   }
 
   @override
   Future<List<Track>> scan() async {
-    final tracks = await _source.query();
+    final tracks = await _withEdits(await _source.query());
     await _db.db.transaction((txn) async {
       final batch = txn.batch();
       batch.delete('tracks');

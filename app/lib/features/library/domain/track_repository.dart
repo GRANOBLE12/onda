@@ -11,6 +11,10 @@ abstract class TrackRepository {
   /// Vuelve a leer la música del teléfono y actualiza la copia local.
   Future<List<Track>> scan();
 
+  /// Guarda el nombre, artista o álbum corregidos por la persona.
+  /// Se aplican encima de lo que diga Android, en cada escaneo.
+  Future<Track> saveEdit(Track track, {required String title, required String artist, required String album});
+
   /// Carátula reducida de una canción, o null si no tiene.
   Future<Uint8List?> artwork(int trackId, {int size = 160});
 }

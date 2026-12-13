@@ -54,6 +54,16 @@ class MainActivity : AudioServiceActivity() {
                     result.success(tryStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))))
                 }
                 "manufacturer" -> result.success(Build.MANUFACTURER ?: "")
+                "updateWidget" -> {
+                    val trackId = (call.argument<Number>("trackId") ?: -1).toLong()
+                    val title = call.argument<String>("title")
+                    val artist = call.argument<String>("artist")
+                    val playing = call.argument<Boolean>("playing") ?: false
+                    executor.execute {
+                        try { MusicaWidget.save(applicationContext, trackId, title, artist, playing) } catch (e: Exception) { }
+                    }
+                    result.success(null)
+                }
                 "updatesDir" -> {
                     val dir = File(cacheDir, "updates").apply { mkdirs() }
                     result.success(dir.absolutePath)

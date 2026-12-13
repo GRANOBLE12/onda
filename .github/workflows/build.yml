@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  ONDA_VERSION: 1.1.0
+  ONDA_VERSION: 1.2.0
 
 jobs:
   build:
@@ -61,9 +61,11 @@ jobs:
         working-directory: build_app
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$BT/aapt2" dump resources build/app/outputs/flutter-apk/app-release.apk | grep -q "drawable/ic_stat_musica" \
-            || { echo "::error::Falta drawable/ic_stat_musica en el APK"; exit 1; }
-          echo "Ícono de notificación presente"
+          RES=$("$BT/aapt2" dump resources build/app/outputs/flutter-apk/app-release.apk)
+          for r in drawable/ic_stat_musica layout/musica_widget xml/musica_widget_info drawable/ic_w_play drawable/ic_w_pause; do
+            echo "$RES" | grep -q "$r" || { echo "::error::Falta $r en el APK"; exit 1; }
+          done
+          echo "Recursos del widget y la notificación presentes"
 
       - name: Firmar con la llave de Onda
         working-directory: build_app
