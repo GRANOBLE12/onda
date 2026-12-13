@@ -66,7 +66,11 @@ jobs:
             echo "::warning::Sin llave configurada: se entrega firmado con la llave de depuración"
             cp "$IN" "$OUT"
           else
-            echo "$KS_B64" | base64 -d > /tmp/onda.jks
+            echo "$KS_B64" | tr -d ' \r' | base64 -d > /tmp/onda.jks
+            # La contraseña es alfanumérica: se quitan espacios o caracteres invisibles del copiado.
+            KS_PASS="$(printf '%s' "$KS_PASS" | LC_ALL=C tr -cd 'A-Za-z0-9')"
+            export KS_PASS
+            echo "Largo de la contraseña tras limpiar: ${#KS_PASS} (debe ser 24)"
             BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
             "$BT/apksigner" sign --ks /tmp/onda.jks --ks-key-alias onda --ks-pass env:KS_PASS --key-pass env:KS_PASS --out "$OUT" "$IN"
             "$BT/apksigner" verify --print-certs "$OUT"
