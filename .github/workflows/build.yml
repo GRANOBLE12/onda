@@ -1,0 +1,87 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generar proyecto Android y aplicar el código de Onda
+        run: |
+          flutter --version
+          flutter create --org com.agran --project-name onda --platforms android build_app
+          cd build_app
+          rm -rf lib test
+          cp -r ../app/lib ./lib
+          cp -r ../app/test ./test
+          cp -r ../app/android_overlay/. ./android/
+          flutter pub add just_audio audio_service audio_session flutter_riverpod sqflite path shared_preferences permission_handler
+          F=android/app/build.gradle.kts; [ -f "$F" ] || F=android/app/build.gradle
+          sed -i -E 's/minSdk(Version)?[[:space:]]*=?[[:space:]]*flutter\.minSdkVersion/minSdk = 24/' "$F"
+          echo "--- minSdk ---"; grep -n "minSdk" "$F"
+          echo "--- versiones ---"
+          grep -A2 -E '^  (just_audio|audio_service|audio_session|flutter_riverpod|sqflite|shared_preferences|permission_handler):' pubspec.lock | grep -E '^  [a-z_]+:|version' || true
+
+      - name: Analizar código
+        working-directory: build_app
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Pruebas
+        working-directory: build_app
+        run: flutter test
+
+      - name: Compilar APK
+        working-directory: build_app
+        run: flutter build apk --release
+
+      - name: Firmar con la llave de Onda
+        working-directory: build_app
+        env:
+          KS_B64: ${{ secrets.ONDA_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ONDA_KEYSTORE_PASS }}
+        run: |
+          IN=build/app/outputs/flutter-apk/app-release.apk
+          OUT=../Onda-v1.0.0.apk
+          if [ -z "$KS_B64" ]; then
+            echo "::warning::Sin llave configurada: se entrega firmado con la llave de depuración"
+            cp "$IN" "$OUT"
+          else
+            echo "$KS_B64" | base64 -d > /tmp/onda.jks
+            BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+            "$BT/apksigner" sign --ks /tmp/onda.jks --ks-key-alias onda --ks-pass env:KS_PASS --key-pass env:KS_PASS --out "$OUT" "$IN"
+            "$BT/apksigner" verify --print-certs "$OUT"
+            rm -f /tmp/onda.jks
+          fi
+          ls -la "$OUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Onda-APK
+          path: Onda-v1.0.0.apk
+
+      - name: Publicar en Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" Onda-v1.0.0.apk --title "Onda v1.0.0 (compilación ${{ github.run_number }})" \
+            --notes "APK listo para instalar en Android 7 o superior." --target "${{ github.sha }}"

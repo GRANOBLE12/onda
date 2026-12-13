@@ -1,0 +1,198 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../library/domain/track.dart';
+import '../domain/audio_engine.dart';
+import '../domain/playback_mode.dart';
+import 'onda_audio_handler.dart';
+
+enum SleepOption {
+  min15('15 min', Duration(minutes: 15)),
+  min30('30 min', Duration(minutes: 30)),
+  min60('1 hora', Duration(hours: 1)),
+  endOfTrack('Al final', null);
+
+  const SleepOption(this.label, this.duration);
+  final String label;
+  final Duration? duration;
+}
+
+/// Temporizador para dormir.
+class SleepTimer extends ChangeNotifier {
+  SleepTimer(this._handler, this._engine);
+
+  final OndaAudioHandler _handler;
+  final AudioEngine _engine;
+  SleepOption? active;
+  DateTime? endsAt;
+  Timer? _timer;
+  StreamSubscription<int?>? _indexSub;
+
+  void start(SleepOption option) {
+    cancel(notify: false);
+    active = option;
+    if (option.duration != null) {
+      endsAt = DateTime.now().add(option.duration!);
+      _timer = Timer(option.duration!, _fire);
+    } else {
+      final startIndex = _engine.currentIndex;
+      _indexSub = _engine.currentIndexStream.where((i) => i != startIndex).listen((_) => _fire());
+    }
+    notifyListeners();
+  }
+
+  void _fire() {
+    unawaited(_handler.pause());
+    cancel();
+  }
+
+  void cancel({bool notify = true}) {
+    _timer?.cancel();
+    _timer = null;
+    _indexSub?.cancel();
+    _indexSub = null;
+    active = null;
+    endsAt = null;
+    if (notify) notifyListeners();
+  }
+}
+
+/// Perfiles del ecualizador en escala -10..10; se ajustan al rango real del teléfono.
+class EqPreset {
+  const EqPreset(this.id, this.name, this.values);
+  final String id;
+  final String name;
+  final List<double> values;
+
+  static const all = <EqPreset>[
+    EqPreset('plano', 'Plano', [0, 0, 0, 0, 0]),
+    EqPreset('bajos', 'Más bajos', [8, 5, 0, -1, 0]),
+    EqPreset('voz', 'Voz', [-2, 0, 5, 4, 1]),
+    EqPreset('rock', 'Rock', [5, 3, -1, 3, 5]),
+    EqPreset('carro', 'Carro', [6, 3, 0, 2, 4]),
+    EqPreset('acustico', 'Acústico', [3, 1, 2, 3, 2]),
+  ];
+
+  /// Valor del perfil para la banda [i] de [count] (los teléfonos pueden tener 5 bandas o más).
+  double valueFor(int i, int count) {
+    if (count <= 1) return values.first;
+    final pos = i * (values.length - 1) / (count - 1);
+    final lo = pos.floor();
+    final hi = pos.ceil().clamp(0, values.length - 1);
+    final f = pos - lo;
+    return values[lo] * (1 - f) + values[hi] * f;
+  }
+}
+
+class EqualizerController extends ChangeNotifier {
+  EqualizerController(this._engine, this._prefs) {
+    enabled = _prefs.getBool('eq_on') ?? false;
+    presetId = _prefs.getString('eq_preset') ?? 'plano';
+  }
+
+  final AudioEngine _engine;
+  final SharedPreferences _prefs;
+  late bool enabled;
+  late String presetId;
+  EqInfo? info;
+
+  EqPreset get preset => EqPreset.all.firstWhere((p) => p.id == presetId, orElse: () => EqPreset.all.first);
+
+  /// Se llama cuando ya hay audio cargado (antes no existe el ecualizador).
+  Future<void> refresh() async {
+    info = await _engine.equalizerInfo();
+    if (info != null) await _apply();
+    notifyListeners();
+  }
+
+  Future<void> setEnabled(bool v) async {
+    enabled = v;
+    await _prefs.setBool('eq_on', v);
+    await _apply();
+    notifyListeners();
+  }
+
+  Future<void> choose(EqPreset p) async {
+    presetId = p.id;
+    enabled = true;
+    await _prefs.setString('eq_preset', p.id);
+    await _prefs.setBool('eq_on', true);
+    await _apply();
+    notifyListeners();
+  }
+
+  double bandValue(int i) {
+    final inf = info;
+    if (inf == null || !enabled) return 0;
+    return preset.valueFor(i, inf.bands.length) / 10 * inf.maxDb;
+  }
+
+  Future<void> _apply() async {
+    try {
+      await _engine.setEqualizerEnabled(enabled);
+      final inf = info ?? await _engine.equalizerInfo();
+      if (inf == null) return;
+      info = inf;
+      for (var i = 0; i < inf.bands.length; i++) {
+        await _engine.setBandGain(i, enabled ? bandValue(i) : 0);
+      }
+    } catch (_) {
+      // Algunos teléfonos no exponen ecualizador: la app sigue funcionando.
+    }
+  }
+}
+
+/// Patrón Facade: una sola puerta simple para que las pantallas controlen todo.
+class PlayerController {
+  PlayerController(this.handler, this._engine, SharedPreferences prefs)
+      : sleep = SleepTimer(handler, _engine),
+        equalizer = EqualizerController(_engine, prefs) {
+    _engine.snapshots.listen((s) {
+      if (!_eqReady && s.processing == EngineProcessing.ready) {
+        _eqReady = true;
+        unawaited(equalizer.refresh());
+      }
+    });
+  }
+
+  final OndaAudioHandler handler;
+  final AudioEngine _engine;
+  final SleepTimer sleep;
+  final EqualizerController equalizer;
+  bool _eqReady = false;
+
+  Stream<MediaItem?> get mediaItem => handler.mediaItem;
+  Stream<PlaybackState> get state => handler.playbackState;
+  Stream<Duration> get position => _engine.positionStream;
+  Stream<Duration?> get duration => _engine.durationStream;
+  Stream<List<MediaItem>> get queue => handler.queue;
+  PlaybackState get stateNow => handler.playbackState.value;
+  Track? get currentTrack => handler.currentTrack;
+
+  Future<void> playList(List<Track> tracks, int index) => handler.playTracks(tracks, index);
+
+  Future<void> shuffleAll(List<Track> tracks) async {
+    if (tracks.isEmpty) return;
+    final start = math.Random().nextInt(tracks.length);
+    await handler.playTracks(tracks, start, autoplay: false);
+    await handler.setShuffleMode(AudioServiceShuffleMode.all);
+    await handler.play();
+  }
+
+  Future<void> toggle() => stateNow.playing ? handler.pause() : handler.play();
+  Future<void> next() => handler.skipToNext();
+  Future<void> previous() => handler.skipToPrevious();
+  Future<void> seek(Duration d) => handler.seek(d);
+  Future<void> jumpTo(int index) => handler.skipToQueueItem(index);
+
+  Future<void> toggleShuffle() => handler.setShuffleMode(
+      stateNow.shuffleMode == AudioServiceShuffleMode.none ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none);
+
+  RepeatStrategy get repeat => RepeatStrategy.of(handler.repeatKind);
+
+  Future<void> cycleRepeat() => handler.setRepeatKind(repeat.next.kind);
+}

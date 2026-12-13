@@ -1,0 +1,67 @@
+import 'package:flutter/material.dart';
+
+import '../core/palette.dart';
+import 'library_screen.dart';
+import 'playlists_screen.dart';
+import 'sound_screen.dart';
+import 'widgets/mini_player.dart';
+
+/// Estructura principal: tres pestañas y el mini reproductor encima de la barra.
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int _tab = 0;
+
+  void _go(int i) => setState(() => _tab = i);
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.onda;
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: IndexedStack(
+          index: _tab,
+          children: [
+            LibraryScreen(onOpenSound: () => _go(2)),
+            const PlaylistsScreen(),
+            const SoundScreen(),
+          ],
+        ),
+      ),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const MiniPlayer(),
+          NavigationBarTheme(
+            data: NavigationBarThemeData(
+              backgroundColor: c.bg,
+              indicatorColor: c.accentSoft,
+              labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
+                  fontSize: 12,
+                  fontWeight: s.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w400,
+                  color: s.contains(WidgetState.selected) ? c.accent : c.muted)),
+              iconTheme: WidgetStateProperty.resolveWith(
+                  (s) => IconThemeData(color: s.contains(WidgetState.selected) ? c.accent : c.muted)),
+            ),
+            child: NavigationBar(
+              height: 68,
+              selectedIndex: _tab,
+              onDestinationSelected: _go,
+              destinations: const [
+                NavigationDestination(icon: Icon(Icons.library_music_outlined), selectedIcon: Icon(Icons.library_music), label: 'Biblioteca'),
+                NavigationDestination(icon: Icon(Icons.queue_music_outlined), selectedIcon: Icon(Icons.queue_music), label: 'Listas'),
+                NavigationDestination(icon: Icon(Icons.tune_outlined), selectedIcon: Icon(Icons.tune), label: 'Sonido'),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

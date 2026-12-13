@@ -1,0 +1,165 @@
+import 'dart:async';
+
+import 'package:audio_session/audio_session.dart';
+import 'package:just_audio/just_audio.dart';
+
+import '../../library/domain/track.dart';
+import '../domain/audio_engine.dart';
+import '../domain/playback_mode.dart';
+
+/// Adaptador sobre just_audio. Todo lo específico de la librería vive aquí.
+class JustAudioEngine implements AudioEngine {
+  JustAudioEngine() {
+    _player = AudioPlayer(
+      audioPipeline: AudioPipeline(androidAudioEffects: [_eq]),
+    );
+    _player.playbackEventStream.listen(
+      (_) => _emit(),
+      onError: (Object e, StackTrace st) => _skipBroken(),
+    );
+    _player.playingStream.listen((_) => _emit());
+  }
+
+  final AndroidEqualizer _eq = AndroidEqualizer();
+  late final AudioPlayer _player;
+  final _snapshots = StreamController<EngineSnapshot>.broadcast();
+
+  /// Configura la sesión de audio: pausa en llamadas (lo hace just_audio)
+  /// y al desconectar audífonos o Bluetooth (becomingNoisy).
+  static Future<void> configureSession(void Function() onBecomingNoisy) async {
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration.music());
+    session.becomingNoisyEventStream.listen((_) => onBecomingNoisy());
+  }
+
+  void _emit() {
+    if (_snapshots.isClosed) return;
+    _snapshots.add(EngineSnapshot(
+      playing: _player.playing,
+      processing: _mapState(_player.processingState),
+      position: _player.position,
+      buffered: _player.bufferedPosition,
+      index: _player.currentIndex,
+    ));
+  }
+
+  /// Si un archivo está dañado, se salta al siguiente en vez de trabarse.
+  Future<void> _skipBroken() async {
+    try {
+      if (_player.hasNext) {
+        await _player.seekToNext();
+        unawaited(_player.play());
+      } else {
+        await _player.pause();
+      }
+    } catch (_) {
+      // Último recurso: dejar el reproductor en pausa.
+    }
+  }
+
+  static EngineProcessing _mapState(ProcessingState s) => switch (s) {
+        ProcessingState.idle => EngineProcessing.idle,
+        ProcessingState.loading => EngineProcessing.loading,
+        ProcessingState.buffering => EngineProcessing.buffering,
+        ProcessingState.ready => EngineProcessing.ready,
+        ProcessingState.completed => EngineProcessing.completed,
+      };
+
+  @override
+  Stream<EngineSnapshot> get snapshots => _snapshots.stream;
+  @override
+  Stream<int?> get currentIndexStream => _player.currentIndexStream;
+  @override
+  Stream<Duration> get positionStream => _player.positionStream;
+  @override
+  Stream<Duration?> get durationStream => _player.durationStream;
+  @override
+  Duration get position => _player.position;
+  @override
+  Duration? get duration => _player.duration;
+  @override
+  int? get currentIndex => _player.currentIndex;
+  @override
+  bool get playing => _player.playing;
+
+  @override
+  Future<void> load(List<Track> tracks, {int index = 0, Duration position = Duration.zero}) async {
+    final sources = [for (final t in tracks) AudioSource.uri(Uri.parse(t.uri), tag: t.id)];
+    try {
+      await _player.setAudioSources(sources, initialIndex: index, initialPosition: position);
+    } on PlayerException {
+      await _skipBroken();
+    }
+  }
+
+  @override
+  Future<void> play() async {
+    // play() de just_audio termina cuando se pausa; no se espera.
+    unawaited(_player.play());
+  }
+
+  @override
+  Future<void> pause() => _player.pause();
+
+  @override
+  Future<void> seek(Duration position, {int? index}) => _player.seek(position, index: index);
+
+  @override
+  Future<void> next() async {
+    if (_player.hasNext) await _player.seekToNext();
+  }
+
+  @override
+  Future<void> previous() async {
+    // Como en cualquier reproductor: si ya avanzó más de 3 s, vuelve al inicio.
+    if (_player.position > const Duration(seconds: 3) || !_player.hasPrevious) {
+      await _player.seek(Duration.zero);
+    } else {
+      await _player.seekToPrevious();
+    }
+  }
+
+  @override
+  Future<void> setShuffle(bool enabled) async {
+    if (enabled) await _player.shuffle();
+    await _player.setShuffleModeEnabled(enabled);
+  }
+
+  @override
+  Future<void> setRepeat(RepeatKind kind) => _player.setLoopMode(switch (kind) {
+        RepeatKind.off => LoopMode.off,
+        RepeatKind.all => LoopMode.all,
+        RepeatKind.one => LoopMode.one,
+      });
+
+  @override
+  Future<EqInfo?> equalizerInfo() async {
+    try {
+      final p = await _eq.parameters;
+      return EqInfo(
+        minDb: p.minDecibels,
+        maxDb: p.maxDecibels,
+        bands: [for (final b in p.bands) EqBandInfo(centerHz: b.centerFrequency, gain: b.gain)],
+      );
+    } catch (_) {
+      // El ecualizador solo existe cuando ya hay audio cargado.
+      return null;
+    }
+  }
+
+  @override
+  Future<void> setEqualizerEnabled(bool enabled) => _eq.setEnabled(enabled);
+
+  @override
+  Future<void> setBandGain(int band, double gainDb) async {
+    final p = await _eq.parameters;
+    if (band < 0 || band >= p.bands.length) return;
+    await p.bands[band].setGain(gainDb.clamp(p.minDecibels, p.maxDecibels).toDouble());
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _snapshots.close();
+    await _player.dispose();
+  }
+}

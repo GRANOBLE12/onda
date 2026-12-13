@@ -1,0 +1,269 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/palette.dart';
+import '../core/providers.dart';
+import '../features/player/application/player_controller.dart';
+
+/// Ecualizador, temporizador y apariencia.
+class SoundScreen extends ConsumerWidget {
+  const SoundScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.onda;
+    final player = ref.watch(playerProvider);
+    final theme = ref.watch(themeProvider);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+      children: [
+        Text('Sonido', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: c.text)),
+        const SizedBox(height: 16),
+        _Card(child: _EqualizerPanel(eq: player.equalizer)),
+        const SizedBox(height: 14),
+        _Card(child: _SleepPanel(timer: player.sleep)),
+        const SizedBox(height: 14),
+        _Card(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _Title(icon: Icons.palette_outlined, text: 'Apariencia'),
+            const SizedBox(height: 12),
+            SegmentedButton<OndaThemeId>(
+              segments: const [
+                ButtonSegment(value: OndaThemeId.lima, label: Text('Lima')),
+                ButtonSegment(value: OndaThemeId.formal, label: Text('Formal')),
+              ],
+              selected: {theme},
+              showSelectedIcon: false,
+              onSelectionChanged: (s) => ref.read(themeProvider.notifier).set(s.first),
+              style: SegmentedButton.styleFrom(
+                selectedBackgroundColor: c.accent,
+                selectedForegroundColor: c.onAccent,
+                foregroundColor: c.text,
+                side: BorderSide(color: c.line),
+                minimumSize: const Size(0, 48),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        Text('Funciona con audífonos, parlantes y carros Bluetooth, y con Android Auto.',
+            style: TextStyle(fontSize: 13, color: c.muted)),
+      ],
+    );
+  }
+}
+
+class _Card extends StatelessWidget {
+  const _Card({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.onda;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(24), border: Border.all(color: c.line)),
+      child: child,
+    );
+  }
+}
+
+class _Title extends StatelessWidget {
+  const _Title({required this.icon, required this.text, this.trailing});
+  final IconData icon;
+  final String text;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.onda;
+    return Row(children: [
+      Icon(icon, size: 20, color: c.accent),
+      const SizedBox(width: 10),
+      Expanded(child: Text(text, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: c.text))),
+      if (trailing != null) trailing!,
+    ]);
+  }
+}
+
+class _EqualizerPanel extends StatelessWidget {
+  const _EqualizerPanel({required this.eq});
+  final EqualizerController eq;
+
+  String _hz(double hz) => hz >= 1000 ? '${(hz / 1000).toStringAsFixed(hz >= 10000 ? 0 : 1)} kHz' : '${hz.round()} Hz';
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.onda;
+    return ListenableBuilder(
+      listenable: eq,
+      builder: (context, _) {
+        final info = eq.info;
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _Title(
+            icon: Icons.equalizer,
+            text: 'Ecualizador',
+            trailing: Semantics(
+              label: 'Activar ecualizador',
+              child: Switch(value: eq.enabled, onChanged: info == null ? null : eq.setEnabled),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            info == null ? 'Reproduce una canción para activarlo.' : (eq.enabled ? 'Perfil: ${eq.preset.name}' : 'Desactivado'),
+            style: TextStyle(fontSize: 13, color: c.muted),
+          ),
+          if (info != null) ...[
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 190,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  for (var i = 0; i < info.bands.length; i++)
+                    _Band(
+                      value: eq.bandValue(i),
+                      min: info.minDb,
+                      max: info.maxDb,
+                      label: _hz(info.bands[i].centerHz),
+                      active: eq.enabled,
+                    ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final p in EqPreset.all)
+              ChoiceChip(
+                label: Text(p.name),
+                selected: eq.enabled && eq.presetId == p.id,
+                showCheckmark: false,
+                onSelected: info == null ? null : (_) => eq.choose(p),
+                selectedColor: c.accent,
+                labelStyle: TextStyle(color: eq.enabled && eq.presetId == p.id ? c.onAccent : c.text),
+                backgroundColor: c.bg,
+                side: BorderSide(color: c.line),
+                shape: const StadiumBorder(),
+              ),
+          ]),
+        ]);
+      },
+    );
+  }
+}
+
+class _Band extends StatelessWidget {
+  const _Band({required this.value, required this.min, required this.max, required this.label, required this.active});
+  final double value;
+  final double min;
+  final double max;
+  final String label;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.onda;
+    final range = (max - min) == 0 ? 1.0 : max - min;
+    final frac = ((value - min) / range).clamp(0.0, 1.0);
+    final db = value.round();
+    return Semantics(
+      label: '$label: ${db > 0 ? '+' : ''}$db decibeles',
+      child: Column(children: [
+        Text('${db > 0 ? '+' : ''}$db', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.text)),
+        const SizedBox(height: 6),
+        Expanded(
+          child: Container(
+            width: 40,
+            decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.circular(14)),
+            child: LayoutBuilder(builder: (context, box) {
+              final h = box.maxHeight;
+              final mid = h / 2;
+              final y = h - frac * h;
+              final top = y < mid ? y : mid;
+              final barH = (y - mid).abs();
+              final color = active ? c.accent : c.line;
+              return Stack(children: [
+                Positioned(left: 6, right: 6, top: mid - 1, height: 2, child: ColoredBox(color: c.line)),
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeOutBack,
+                  left: 14,
+                  width: 12,
+                  top: top,
+                  height: barH,
+                  child: DecoratedBox(decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(6))),
+                ),
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeOutBack,
+                  left: 8,
+                  top: (y - 12).clamp(0.0, h - 24),
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: c.text, border: Border.all(color: color, width: 4)),
+                  ),
+                ),
+              ]);
+            }),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(label, style: TextStyle(fontSize: 11, color: c.muted)),
+      ]),
+    );
+  }
+}
+
+class _SleepPanel extends StatelessWidget {
+  const _SleepPanel({required this.timer});
+  final SleepTimer timer;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.onda;
+    return ListenableBuilder(
+      listenable: timer,
+      builder: (context, _) {
+        final active = timer.active;
+        final text = switch (active) {
+          null => 'Sin temporizador. Toca una opción para activarlo.',
+          SleepOption.endOfTrack => 'Se detendrá al terminar esta canción.',
+          _ => 'La música se detendrá a las ${TimeOfDay.fromDateTime(timer.endsAt!).format(context)}.',
+        };
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _Title(icon: Icons.bedtime_outlined, text: 'Temporizador para dormir'),
+          const SizedBox(height: 12),
+          Row(children: [
+            for (final o in SleepOption.values)
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(right: o == SleepOption.values.last ? 0 : 8),
+                  child: Material(
+                    color: active == o ? c.accentSoft : c.bg,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14), side: BorderSide(color: active == o ? c.accent : c.line)),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => active == o ? timer.cancel() : timer.start(o),
+                      child: SizedBox(
+                        height: 48,
+                        child: Center(
+                          child: Text(o.label,
+                              style: TextStyle(
+                                  fontSize: 13, fontWeight: FontWeight.w600, color: active == o ? c.accent : c.text)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
+          const SizedBox(height: 10),
+          Text(text, style: TextStyle(fontSize: 13, color: active != null ? c.accent : c.muted)),
+        ]);
+      },
+    );
+  }
+}
