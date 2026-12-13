@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
+import android.os.PowerManager
 import android.provider.Settings
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -40,6 +41,19 @@ class MainActivity : AudioServiceActivity() {
                     val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
                     result.success(mapOf("name" to (info.versionName ?: ""), "code" to code))
                 }
+                "batteryUnrestricted" -> {
+                    val pm = getSystemService(POWER_SERVICE) as PowerManager
+                    result.success(pm.isIgnoringBatteryOptimizations(packageName))
+                }
+                "requestBatteryUnrestricted" -> {
+                    // Ventana oficial de Android: "¿Permitir que Música se ejecute en segundo plano?"
+                    val ok = tryStart(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                    result.success(ok)
+                }
+                "openAppSettings" -> {
+                    result.success(tryStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))))
+                }
+                "manufacturer" -> result.success(Build.MANUFACTURER ?: "")
                 "updatesDir" -> {
                     val dir = File(cacheDir, "updates").apply { mkdirs() }
                     result.success(dir.absolutePath)
@@ -170,6 +184,12 @@ class MainActivity : AudioServiceActivity() {
             }
         }
         return out
+    }
+
+    private fun tryStart(intent: Intent): Boolean = try {
+        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+    } catch (e: Exception) {
+        false
     }
 
     /** Instala la actualización con el instalador oficial de Android (pide confirmación al usuario). */

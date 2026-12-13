@@ -30,16 +30,21 @@ Future<void> main() async {
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'com.agran.onda.audio',
       androidNotificationChannelName: 'Reproducción de música',
-      androidNotificationOngoing: true,
-      androidStopForegroundOnPause: true,
+      // En pausa el servicio sigue activo: así HiOS (Tecno) o MIUI no cierran la app
+      // y puede retomar al reconectar el casco. Se cierra con el botón de detener.
+      androidNotificationOngoing: false,
+      androidStopForegroundOnPause: false,
       androidNotificationIcon: 'drawable/ic_stat_musica',
     ),
   );
 
-  // Pausa al desconectar el Bluetooth o los audífonos.
-  await JustAudioEngine.configureSession(() => handler.pause());
-
   final player = PlayerController(handler, engine, prefs);
+
+  // Pausa al desconectar el Bluetooth o los audífonos, y retoma al reconectar.
+  await JustAudioEngine.configureSession(
+    onBecomingNoisy: player.autoResume.onDisconnected,
+    onHeadsetConnected: player.autoResume.onConnected,
+  );
 
   runApp(ProviderScope(
     overrides: [

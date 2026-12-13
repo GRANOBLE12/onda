@@ -6,6 +6,7 @@ import '../features/library/domain/track.dart';
 import '../features/library/domain/track_repository.dart';
 import '../features/player/application/player_controller.dart';
 import '../features/playlists/data/playlist_repository.dart';
+import '../features/system/battery_service.dart';
 import '../features/updates/update_service.dart';
 import 'palette.dart';
 
@@ -15,6 +16,7 @@ final trackRepoProvider = Provider<TrackRepository>((ref) => throw Unimplemented
 final playlistRepoProvider = Provider<PlaylistRepository>((ref) => throw UnimplementedError());
 final playerProvider = Provider<PlayerController>((ref) => throw UnimplementedError());
 final updateServiceProvider = Provider<UpdateService>((ref) => UpdateService());
+final batteryServiceProvider = Provider<BatteryService>((ref) => BatteryService());
 
 /// Lista de canciones en memoria, compartida con el reproductor y Android Auto.
 class LibraryHolder {

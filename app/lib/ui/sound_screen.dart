@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/palette.dart';
 import '../core/providers.dart';
 import '../features/player/application/player_controller.dart';
+import '../features/system/battery_service.dart';
 import 'widgets/update_dialog.dart';
 
 /// Ecualizador, temporizador y apariencia.
@@ -22,7 +23,11 @@ class SoundScreen extends ConsumerWidget {
         const SizedBox(height: 16),
         _Card(child: _EqualizerPanel(eq: player.equalizer)),
         const SizedBox(height: 14),
+        _Card(child: _PowerPanel(eq: player.equalizer)),
+        const SizedBox(height: 14),
         _Card(child: _SleepPanel(timer: player.sleep)),
+        const SizedBox(height: 14),
+        _Card(child: _BackgroundPanel(autoResume: player.autoResume)),
         const SizedBox(height: 14),
         _Card(
           child: InkWell(
@@ -452,5 +457,140 @@ class _UpdatesCardState extends ConsumerState<_UpdatesCard> {
         ],
       ]),
     );
+  }
+}
+
+
+/// Volumen extra y refuerzo de bajos, pensados para la moto o el carro.
+class _PowerPanel extends StatelessWidget {
+  const _PowerPanel({required this.eq});
+  final EqualizerController eq;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.onda;
+    return ListenableBuilder(
+      listenable: eq,
+      builder: (context, _) {
+        final db = eq.loudnessDb;
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _Title(icon: Icons.volume_up_outlined, text: 'Potencia'),
+          const SizedBox(height: 12),
+          Row(children: [
+            Text('Volumen extra', style: TextStyle(color: c.text, fontWeight: FontWeight.w500)),
+            const Spacer(),
+            Text(db <= 0 ? 'Normal' : '+${db.toStringAsFixed(0)} dB',
+                style: TextStyle(color: db > 0 ? c.accent : c.muted, fontWeight: FontWeight.w600)),
+          ]),
+          Slider(
+            value: db,
+            max: EqualizerController.maxLoudnessDb,
+            divisions: EqualizerController.maxLoudnessDb.toInt(),
+            label: db <= 0 ? 'Normal' : '+${db.toStringAsFixed(0)} dB',
+            semanticFormatterCallback: (v) => v <= 0 ? 'Volumen normal' : 'Más ${v.toStringAsFixed(0)} decibeles',
+            onChanged: eq.setLoudness,
+          ),
+          if (db >= 7)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text('A volumen muy alto el sonido puede distorsionar. Cuida tus oídos.',
+                  style: TextStyle(fontSize: 12, color: c.muted)),
+            ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: eq.bassBoost,
+            onChanged: eq.setBassBoost,
+            title: Text('Refuerzo de bajos', style: TextStyle(color: c.text, fontWeight: FontWeight.w500)),
+            subtitle: Text('Se suma a cualquier perfil del ecualizador', style: TextStyle(color: c.muted, fontSize: 12)),
+          ),
+        ]);
+      },
+    );
+  }
+}
+
+/// Segundo plano: batería y retomar al reconectar el casco o el carro.
+class _BackgroundPanel extends ConsumerStatefulWidget {
+  const _BackgroundPanel({required this.autoResume});
+  final AutoResume autoResume;
+
+  @override
+  ConsumerState<_BackgroundPanel> createState() => _BackgroundPanelState();
+}
+
+class _BackgroundPanelState extends ConsumerState<_BackgroundPanel> with WidgetsBindingObserver {
+  bool? _unrestricted;
+  String _tip = '';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh(); // Al volver de los ajustes.
+  }
+
+  Future<void> _refresh() async {
+    final b = ref.read(batteryServiceProvider);
+    final ok = await b.isUnrestricted();
+    final tip = BatteryService.extraTipFor(await b.manufacturer());
+    if (mounted) setState(() {
+      _unrestricted = ok;
+      _tip = tip;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.onda;
+    final ok = _unrestricted ?? true;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _Title(icon: Icons.battery_charging_full_outlined, text: 'Pantalla apagada'),
+      const SizedBox(height: 8),
+      Row(children: [
+        Icon(ok ? Icons.check_circle : Icons.warning_amber_rounded, size: 18, color: ok ? c.accent : const Color(0xFFFF8A5B)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(ok ? 'Sin restricciones de batería: la música no se corta.' : 'Android podría cortar la música con la pantalla apagada.',
+              style: TextStyle(color: c.text, fontSize: 13)),
+        ),
+      ]),
+      if (!ok) ...[
+        const SizedBox(height: 10),
+        FilledButton(
+          onPressed: () => ref.read(batteryServiceProvider).requestUnrestricted(),
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+          child: const Text('Permitir sin restricciones'),
+        ),
+      ],
+      const SizedBox(height: 8),
+      Text(_tip, style: TextStyle(color: c.muted, fontSize: 12, height: 1.4)),
+      TextButton(
+        onPressed: () => ref.read(batteryServiceProvider).openAppSettings(),
+        child: const Text('Abrir ajustes de la app'),
+      ),
+      const Divider(),
+      ListenableBuilder(
+        listenable: widget.autoResume,
+        builder: (context, _) => SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: widget.autoResume.enabled,
+          onChanged: widget.autoResume.setEnabled,
+          title: Text('Seguir al reconectar', style: TextStyle(color: c.text, fontWeight: FontWeight.w500)),
+          subtitle: Text('Si se desconecta el casco, audífono o carro, la música sigue sola al volver a conectarse.',
+              style: TextStyle(color: c.muted, fontSize: 12)),
+        ),
+      ),
+    ]);
   }
 }

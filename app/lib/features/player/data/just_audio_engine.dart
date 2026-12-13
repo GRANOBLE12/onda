@@ -11,7 +11,7 @@ import '../domain/playback_mode.dart';
 class JustAudioEngine implements AudioEngine {
   JustAudioEngine() {
     _player = AudioPlayer(
-      audioPipeline: AudioPipeline(androidAudioEffects: [_eq]),
+      audioPipeline: AudioPipeline(androidAudioEffects: [_loudness, _eq]),
     );
     _player.playbackEventStream.listen(
       (_) => _emit(),
@@ -21,15 +21,27 @@ class JustAudioEngine implements AudioEngine {
   }
 
   final AndroidEqualizer _eq = AndroidEqualizer();
+  final AndroidLoudnessEnhancer _loudness = AndroidLoudnessEnhancer();
   late final AudioPlayer _player;
   final _snapshots = StreamController<EngineSnapshot>.broadcast();
 
-  /// Configura la sesión de audio: pausa en llamadas (lo hace just_audio)
-  /// y al desconectar audífonos o Bluetooth (becomingNoisy).
-  static Future<void> configureSession(void Function() onBecomingNoisy) async {
+  /// Configura la sesión de audio: pausa en llamadas (lo hace just_audio),
+  /// al desconectar audífonos o Bluetooth (becomingNoisy) y avisa cuando
+  /// se conecta un casco, audífono o carro.
+  static Future<void> configureSession({
+    required void Function() onBecomingNoisy,
+    required void Function() onHeadsetConnected,
+  }) async {
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
     session.becomingNoisyEventStream.listen((_) => onBecomingNoisy());
+    session.devicesChangedEventStream.listen((event) {
+      final added = event.devicesAdded.any((d) {
+        final t = d.type.name.toLowerCase();
+        return t.contains('bluetooth') || t.contains('headset') || t.contains('headphones');
+      });
+      if (added) onHeadsetConnected();
+    });
   }
 
   void _emit() {
@@ -155,6 +167,16 @@ class JustAudioEngine implements AudioEngine {
     final p = await _eq.parameters;
     if (band < 0 || band >= p.bands.length) return;
     await p.bands[band].setGain(gainDb.clamp(p.minDecibels, p.maxDecibels).toDouble());
+  }
+
+  @override
+  Future<void> setLoudness(double gainDb) async {
+    try {
+      await _loudness.setTargetGain(gainDb);
+      await _loudness.setEnabled(gainDb > 0);
+    } catch (_) {
+      // Algunos teléfonos no tienen este efecto: la app sigue normal.
+    }
   }
 
   @override

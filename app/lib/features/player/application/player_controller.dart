@@ -93,6 +93,40 @@ class EqualizerController extends ChangeNotifier {
     enabled = _prefs.getBool('eq_on') ?? false;
     presetId = _prefs.getString('eq_preset') ?? 'plano';
     custom = (_prefs.getStringList('eq_custom') ?? const <String>[]).map((v) => double.tryParse(v) ?? 0).toList();
+    bassBoost = _prefs.getBool('bass_boost') ?? false;
+    loudnessDb = _prefs.getDouble('loudness_db') ?? 0;
+  }
+
+  /// Refuerzo de bajos: se suma encima del perfil elegido.
+  late bool bassBoost;
+
+  /// Volumen extra en decibeles (0 a 10).
+  late double loudnessDb;
+  static const maxLoudnessDb = 10.0;
+
+  Future<void> setBassBoost(bool v) async {
+    bassBoost = v;
+    await _prefs.setBool('bass_boost', v);
+    await _apply();
+    notifyListeners();
+  }
+
+  Future<void> setLoudness(double db) async {
+    loudnessDb = db.clamp(0, maxLoudnessDb).toDouble();
+    notifyListeners();
+    await _prefs.setDouble('loudness_db', loudnessDb);
+    await _engine.setLoudness(loudnessDb);
+  }
+
+  /// Cuánto suben los bajos en cada banda (más en las graves, nada en las agudas).
+  double _bassOffset(int i, EqInfo inf) {
+    if (!bassBoost) return 0;
+    final hz = inf.bands[i].centerHz;
+    final boost = inf.maxDb * 0.45;
+    if (hz < 150) return boost;
+    if (hz < 400) return boost * 0.6;
+    if (hz < 1000) return boost * 0.15;
+    return 0;
   }
 
   static const customId = 'personalizado';
@@ -129,6 +163,7 @@ class EqualizerController extends ChangeNotifier {
   Future<void> refresh() async {
     info = await _engine.equalizerInfo();
     if (info != null) await _apply();
+    if (loudnessDb > 0) await _engine.setLoudness(loudnessDb);
     notifyListeners();
   }
 
@@ -150,11 +185,17 @@ class EqualizerController extends ChangeNotifier {
 
   double _presetValue(int i, EqInfo inf) => preset.valueFor(i, inf.bands.length) / 10 * inf.maxDb;
 
+  /// Lo que dice el perfil (o lo personalizado), sin el refuerzo de bajos.
+  double _baseValue(int i, EqInfo inf) {
+    if (!enabled) return 0;
+    if (isCustom) return i < custom.length ? custom[i] : 0;
+    return _presetValue(i, inf);
+  }
+
+  /// Lo que realmente suena en la banda: perfil + refuerzo de bajos.
   double bandValue(int i) {
     final inf = displayInfo;
-    if (!enabled) return 0;
-    if (isCustom) return i < custom.length ? custom[i].clamp(inf.minDb, inf.maxDb).toDouble() : 0;
-    return _presetValue(i, inf);
+    return (_baseValue(i, inf) + _bassOffset(i, inf)).clamp(inf.minDb, inf.maxDb).toDouble();
   }
 
   /// El usuario mueve una banda con el dedo: pasa a "Personalizado"
@@ -162,7 +203,7 @@ class EqualizerController extends ChangeNotifier {
   Future<void> setCustomBand(int band, double db) async {
     final inf = displayInfo;
     if (!isCustom || custom.length != inf.bands.length) {
-      custom = [for (var i = 0; i < inf.bands.length; i++) enabled ? bandValue(i) : 0];
+      custom = [for (var i = 0; i < inf.bands.length; i++) _baseValue(i, inf)];
       presetId = customId;
       await _prefs.setString('eq_preset', customId);
     }
@@ -171,12 +212,13 @@ class EqualizerController extends ChangeNotifier {
       await _prefs.setBool('eq_on', true);
       await _engine.setEqualizerEnabled(true).catchError((Object _) {});
     }
-    custom[band] = db.clamp(inf.minDb, inf.maxDb).toDouble();
+    // Lo que la persona arrastra es el valor final; se descuenta el refuerzo de bajos.
+    custom[band] = (db - _bassOffset(band, inf)).clamp(inf.minDb, inf.maxDb).toDouble();
     notifyListeners();
     await _prefs.setStringList('eq_custom', custom.map((v) => v.toStringAsFixed(1)).toList());
     if (info != null) {
       try {
-        await _engine.setBandGain(band, custom[band]);
+        await _engine.setBandGain(band, bandValue(band));
       } catch (_) {}
     }
   }
@@ -203,12 +245,12 @@ class EqualizerController extends ChangeNotifier {
 
   Future<void> _apply() async {
     try {
-      await _engine.setEqualizerEnabled(enabled);
+      await _engine.setEqualizerEnabled(enabled || bassBoost);
       final inf = info ?? await _engine.equalizerInfo();
       if (inf == null) return; // Se aplicará al sonar la primera canción.
       info = inf;
       for (var i = 0; i < inf.bands.length; i++) {
-        await _engine.setBandGain(i, enabled ? bandValue(i) : 0);
+        await _engine.setBandGain(i, bandValue(i));
       }
     } catch (_) {
       // Algunos teléfonos no exponen ecualizador: la app sigue funcionando.
@@ -216,11 +258,48 @@ class EqualizerController extends ChangeNotifier {
   }
 }
 
+/// Si la música se pausó porque se desconectó el casco, audífono o carro,
+/// la retoma al volver a conectarse (dentro de 30 minutos). Nunca arranca sola de la nada.
+class AutoResume extends ChangeNotifier {
+  AutoResume(this._handler, this._prefs) {
+    enabled = _prefs.getBool('auto_resume') ?? true;
+  }
+
+  final OndaAudioHandler _handler;
+  final SharedPreferences _prefs;
+  late bool enabled;
+  DateTime? _pausedByDisconnect;
+  static const window = Duration(minutes: 30);
+
+  Future<void> setEnabled(bool v) async {
+    enabled = v;
+    await _prefs.setBool('auto_resume', v);
+    notifyListeners();
+  }
+
+  /// Se desconectó el dispositivo: pausa y recuerda que fue por eso.
+  void onDisconnected() {
+    if (_handler.playbackState.value.playing) _pausedByDisconnect = DateTime.now();
+    unawaited(_handler.pause());
+  }
+
+  void onConnected() {
+    final when = _pausedByDisconnect;
+    if (!enabled || when == null || DateTime.now().difference(when) > window) return;
+    _pausedByDisconnect = null;
+    // Pequeña espera para que el Bluetooth termine de conectar el audio.
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      if (!_handler.playbackState.value.playing) unawaited(_handler.play());
+    });
+  }
+}
+
 /// Patrón Facade: una sola puerta simple para que las pantallas controlen todo.
 class PlayerController {
   PlayerController(this.handler, this._engine, SharedPreferences prefs)
       : sleep = SleepTimer(handler, _engine),
-        equalizer = EqualizerController(_engine, prefs) {
+        equalizer = EqualizerController(_engine, prefs),
+        autoResume = AutoResume(handler, prefs) {
     _engine.snapshots.listen((s) {
       if (!_eqReady && s.processing == EngineProcessing.ready) {
         _eqReady = true;
@@ -233,6 +312,7 @@ class PlayerController {
   final AudioEngine _engine;
   final SleepTimer sleep;
   final EqualizerController equalizer;
+  final AutoResume autoResume;
   bool _eqReady = false;
 
   Stream<MediaItem?> get mediaItem => handler.mediaItem;

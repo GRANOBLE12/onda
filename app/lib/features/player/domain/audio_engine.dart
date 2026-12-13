@@ -59,5 +59,8 @@ abstract class AudioEngine {
   Future<void> setEqualizerEnabled(bool enabled);
   Future<void> setBandGain(int band, double gainDb);
 
+  /// Volumen extra por encima del máximo normal, en decibeles (0 = apagado).
+  Future<void> setLoudness(double gainDb);
+
   Future<void> dispose();
 }

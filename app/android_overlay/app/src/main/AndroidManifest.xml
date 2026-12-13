@@ -12,6 +12,8 @@
     <!-- Solo para buscar y descargar actualizaciones de Onda -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- Para que Tecno (HiOS), Xiaomi (MIUI) y otros no corten la música con la pantalla apagada -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 
     <application
         android:label="Música"
