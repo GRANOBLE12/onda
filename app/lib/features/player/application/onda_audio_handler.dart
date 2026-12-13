@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/diagnostics.dart';
 import '../../library/domain/track.dart';
 import '../../playlists/data/playlist_repository.dart';
 import '../domain/audio_engine.dart';
@@ -124,13 +125,46 @@ class OndaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 
   // ---- Comandos ----
+
+  /// Quién pidió la próxima pausa (si no se dice, vino de un botón externo).
+  String? nextPauseReason;
+
+  /// Muchos radios de carro mandan "pausa" o "play/pausa" solos al conectarse o
+  /// cuando empieza a sonar el celular. Esas órdenes se ignoran por unos segundos,
+  /// como hace Spotify. Las pausas de la propia app nunca se ignoran.
+  DateTime _ignoreExternalPauseUntil = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void guardExternalPause(Duration d) {
+    final until = DateTime.now().add(d);
+    if (until.isAfter(_ignoreExternalPauseUntil)) _ignoreExternalPauseUntil = until;
+  }
+
   @override
-  Future<void> play() => _engine.play();
+  Future<void> play() {
+    guardExternalPause(const Duration(seconds: 3));
+    return _engine.play();
+  }
 
   @override
   Future<void> pause() async {
+    final external = nextPauseReason == null;
+    final reason = nextPauseReason ?? 'botón del carro, audífono o notificación';
+    nextPauseReason = null;
+    if (external && _engine.playing && DateTime.now().isBefore(_ignoreExternalPauseUntil)) {
+      diag.add('Se ignoró una pausa automática del carro/audífono (recién conectado o recién empezó a sonar)');
+      return;
+    }
+    if (_engine.playing) diag.add('Pausa: $reason');
     await _engine.pause();
     await _savePosition();
+  }
+
+  @override
+  Future<void> stop() async {
+    diag.add('Detenido (botón detener)');
+    await _engine.pause();
+    await _savePosition();
+    await super.stop();
   }
 
   @override
@@ -149,12 +183,7 @@ class OndaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     await play();
   }
 
-  @override
-  Future<void> stop() async {
-    await _engine.pause();
-    await _savePosition();
-    await super.stop();
-  }
+
 
   @override
   Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {

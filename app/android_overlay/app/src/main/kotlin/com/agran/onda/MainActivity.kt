@@ -4,6 +4,8 @@ import android.app.PendingIntent
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
@@ -54,6 +56,22 @@ class MainActivity : AudioServiceActivity() {
                     result.success(tryStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))))
                 }
                 "manufacturer" -> result.success(Build.MANUFACTURER ?: "")
+                "externalOutput" -> {
+                    // ¿Sigue conectado un carro, casco o audífono como salida de audio?
+                    val am = getSystemService(AUDIO_SERVICE) as AudioManager
+                    val external = setOf(
+                        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                        AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                        AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE,
+                        AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
+                    )
+                    val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    val found = outs.filter { it.type in external }
+                    result.success(mapOf(
+                        "connected" to found.isNotEmpty(),
+                        "names" to found.joinToString(", ") { (it.productName ?: "").toString().ifBlank { "tipo ${it.type}" } },
+                    ))
+                }
                 "updateWidget" -> {
                     val trackId = (call.argument<Number>("trackId") ?: -1).toLong()
                     val title = call.argument<String>("title")

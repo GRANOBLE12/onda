@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/diagnostics.dart';
+
 import '../../library/domain/track.dart';
 import '../domain/audio_engine.dart';
 import '../domain/playback_mode.dart';
@@ -47,6 +49,7 @@ class SleepTimer extends ChangeNotifier {
   }
 
   void _fire() {
+    _handler.nextPauseReason = 'temporizador para dormir';
     unawaited(_handler.pause());
     cancel();
   }
@@ -278,19 +281,40 @@ class AutoResume extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Se desconectó el dispositivo: pausa y recuerda que fue por eso.
+  static const _system = MethodChannel('onda/system');
+
+  /// Android avisó que se desconectó la salida: se pausa (para no sonar por el parlante
+  /// del celular), pero se comprueba si fue solo un parpadeo del Bluetooth del carro.
   void onDisconnected() {
-    if (_handler.playbackState.value.playing) _pausedByDisconnect = DateTime.now();
+    final wasPlaying = _handler.playbackState.value.playing;
+    if (wasPlaying) _pausedByDisconnect = DateTime.now();
+    _handler.nextPauseReason = 'se desconectó el audio';
     unawaited(_handler.pause());
+    if (!wasPlaying || !enabled) return;
+    Future.delayed(const Duration(milliseconds: 2500), () async {
+      try {
+        final r = await _system.invokeMapMethod<String, dynamic>('externalOutput');
+        if (r?['connected'] == true && !_handler.playbackState.value.playing) {
+          diag.add('Era un parpadeo: ${r?['names'] ?? 'el dispositivo'} sigue conectado. Se retoma.');
+          _pausedByDisconnect = null;
+          unawaited(_handler.play());
+        }
+      } catch (_) {}
+    });
   }
 
   void onConnected() {
+    // Al conectarse el carro o el casco, sus órdenes automáticas de pausa se ignoran 6 s.
+    _handler.guardExternalPause(const Duration(seconds: 6));
     final when = _pausedByDisconnect;
     if (!enabled || when == null || DateTime.now().difference(when) > window) return;
     _pausedByDisconnect = null;
     // Pequeña espera para que el Bluetooth termine de conectar el audio.
     Future.delayed(const Duration(milliseconds: 1500), () {
-      if (!_handler.playbackState.value.playing) unawaited(_handler.play());
+      if (!_handler.playbackState.value.playing) {
+        diag.add('Se reconectó: la música sigue');
+        unawaited(_handler.play());
+      }
     });
   }
 }
@@ -354,7 +378,11 @@ class PlayerController {
     await handler.play();
   }
 
-  Future<void> toggle() => stateNow.playing ? handler.pause() : handler.play();
+  Future<void> toggle() {
+    if (!stateNow.playing) return handler.play();
+    handler.nextPauseReason = 'botón en la pantalla de la app';
+    return handler.pause();
+  }
   Future<void> next() => handler.skipToNext();
   Future<void> previous() => handler.skipToPrevious();
   Future<void> seek(Duration d) => handler.seek(d);

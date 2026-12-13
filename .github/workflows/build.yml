@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  ONDA_VERSION: 1.2.1
+  ONDA_VERSION: 1.2.2
 
 jobs:
   build:

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../../../core/diagnostics.dart';
 import '../../library/domain/track.dart';
 import '../domain/audio_engine.dart';
 import '../domain/playback_mode.dart';
@@ -34,8 +35,22 @@ class JustAudioEngine implements AudioEngine {
   }) async {
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
-    session.becomingNoisyEventStream.listen((_) => onBecomingNoisy());
+    session.becomingNoisyEventStream.listen((_) {
+      diag.add('Android avisó: se desconectó la salida de audio (Bluetooth/audífono)');
+      onBecomingNoisy();
+    });
+    session.interruptionEventStream.listen((e) {
+      final que = switch (e.type) {
+        AudioInterruptionType.duck => 'bajar volumen (GPS o aviso)',
+        AudioInterruptionType.pause => 'pausa temporal (llamada, carro u otra app)',
+        AudioInterruptionType.unknown => 'otra app o el carro tomó el audio',
+      };
+      diag.add(e.begin ? 'Interrupción: $que' : 'Fin de la interrupción: $que');
+    });
     session.devicesChangedEventStream.listen((event) {
+      String names(Set<AudioDevice> ds) => ds.map((d) => '${d.name} (${d.type.name})').join(', ');
+      if (event.devicesAdded.isNotEmpty) diag.add('Se conectó: ${names(event.devicesAdded)}');
+      if (event.devicesRemoved.isNotEmpty) diag.add('Se desconectó: ${names(event.devicesRemoved)}');
       final added = event.devicesAdded.any((d) {
         final t = d.type.name.toLowerCase();
         return t.contains('bluetooth') || t.contains('headset') || t.contains('headphones');
@@ -46,6 +61,10 @@ class JustAudioEngine implements AudioEngine {
 
   void _emit() {
     if (_snapshots.isClosed) return;
+    if (_player.processingState == ProcessingState.completed && _lastState != ProcessingState.completed) {
+      diag.add('Se terminó la cola de reproducción');
+    }
+    _lastState = _player.processingState;
     _snapshots.add(EngineSnapshot(
       playing: _player.playing,
       processing: _mapState(_player.processingState),
@@ -57,6 +76,7 @@ class JustAudioEngine implements AudioEngine {
 
   /// Si un archivo está dañado, se salta al siguiente en vez de trabarse.
   Future<void> _skipBroken() async {
+    diag.add('Error al leer un archivo: se salta a la siguiente');
     try {
       if (_player.hasNext) {
         await _player.seekToNext();
@@ -76,6 +96,8 @@ class JustAudioEngine implements AudioEngine {
         ProcessingState.ready => EngineProcessing.ready,
         ProcessingState.completed => EngineProcessing.completed,
       };
+
+  ProcessingState? _lastState;
 
   @override
   Stream<EngineSnapshot> get snapshots => _snapshots.stream;

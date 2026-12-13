@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'core/diagnostics.dart';
 import 'core/local_db.dart';
 import 'core/palette.dart';
 import 'core/providers.dart';
@@ -20,6 +21,7 @@ Future<void> main() async {
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
   final prefs = await SharedPreferences.getInstance();
+  DiagnosticsLog.instance.attach(prefs);
   final db = await LocalDb.open();
   final tracks = TrackRepositoryImpl(db, MediaStoreSource());
   final lists = PlaylistRepository(db);

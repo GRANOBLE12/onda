@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/diagnostics.dart';
 import '../core/palette.dart';
 import '../core/providers.dart';
 import '../features/player/application/player_controller.dart';
@@ -70,6 +72,27 @@ class SoundScreen extends ConsumerWidget {
               ),
             ),
           ]),
+        ),
+        const SizedBox(height: 14),
+        _Card(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DiagnosticsScreen())),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    _Title(icon: Icons.manage_search, text: 'Diagnóstico'),
+                    const SizedBox(height: 4),
+                    Text('Por qué se pausó la música (carro, llamadas, Bluetooth…).',
+                        style: TextStyle(fontSize: 13, color: c.muted)),
+                  ]),
+                ),
+                Icon(Icons.chevron_right, color: c.muted),
+              ]),
+            ),
+          ),
         ),
         const SizedBox(height: 14),
         const _UpdatesCard(),
@@ -592,5 +615,70 @@ class _BackgroundPanelState extends ConsumerState<_BackgroundPanel> with Widgets
         ),
       ),
     ]);
+  }
+}
+
+
+/// Lista de eventos de audio: qué pausó la música y cuándo.
+class DiagnosticsScreen extends StatelessWidget {
+  const DiagnosticsScreen({super.key});
+
+  String _time(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:${t.second.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.onda;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Diagnóstico'),
+        actions: [
+          IconButton(
+            tooltip: 'Copiar todo',
+            icon: const Icon(Icons.copy_all_outlined),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: diag.asText()));
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copiado. Pégalo en el chat.')));
+            },
+          ),
+          IconButton(tooltip: 'Borrar', icon: const Icon(Icons.delete_outline), onPressed: diag.clear),
+        ],
+      ),
+      body: ListenableBuilder(
+        listenable: diag,
+        builder: (context, _) {
+          final list = diag.entries;
+          if (list.isEmpty) {
+            return Padding(
+              padding: const EdgeInsets.all(28),
+              child: Center(
+                child: Text('Todavía no hay eventos.\nCuando la música se pause sola, vuelve aquí y copia la lista.',
+                    textAlign: TextAlign.center, style: TextStyle(color: c.muted, height: 1.5)),
+              ),
+            );
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            itemCount: list.length,
+            separatorBuilder: (_, __) => Divider(color: c.line, height: 1),
+            itemBuilder: (context, i) {
+              final e = list[i];
+              final important = e.text.startsWith('Pausa') || e.text.startsWith('Interrupción') || e.text.startsWith('Android avisó');
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(_time(e.time), style: TextStyle(fontSize: 12, color: c.muted, fontFeatures: const [FontFeature.tabularFigures()])),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(e.text,
+                        style: TextStyle(fontSize: 13, height: 1.35, color: important ? c.accent : c.text)),
+                  ),
+                ]),
+              );
+            },
+          );
+        },
+      ),
+    );
   }
 }
