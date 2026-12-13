@@ -8,6 +8,9 @@ on:
 permissions:
   contents: write
 
+env:
+  ONDA_VERSION: 1.0.1
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -52,7 +55,7 @@ jobs:
 
       - name: Compilar APK
         working-directory: build_app
-        run: flutter build apk --release
+        run: flutter build apk --release --build-name=$ONDA_VERSION --build-number=${{ github.run_number }}
 
       - name: Firmar con la llave de Onda
         working-directory: build_app
@@ -61,7 +64,7 @@ jobs:
           KS_PASS: ${{ secrets.ONDA_KEYSTORE_PASS }}
         run: |
           IN=build/app/outputs/flutter-apk/app-release.apk
-          OUT=../Onda-v1.0.0.apk
+          OUT=../Onda-v$ONDA_VERSION.apk
           if [ -z "$KS_B64" ]; then
             echo "::warning::Sin llave configurada: se entrega firmado con la llave de depuración"
             cp "$IN" "$OUT"
@@ -81,12 +84,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Onda-APK
-          path: Onda-v1.0.0.apk
+          path: Onda-v${{ env.ONDA_VERSION }}.apk
 
       - name: Publicar en Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" Onda-v1.0.0.apk --title "Onda v1.0.0 (compilación ${{ github.run_number }})" \
+          gh release create "$TAG" "Onda-v$ONDA_VERSION.apk" --title "Onda v$ONDA_VERSION (compilación ${{ github.run_number }})" \
             --notes "APK listo para instalar en Android 7 o superior." --target "${{ github.sha }}"

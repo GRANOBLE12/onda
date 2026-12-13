@@ -49,8 +49,27 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    // Formatos de música aceptados: MP3, M4A/AAC, FLAC y WAV.
+    // Se excluye OGG/OPUS, que es el formato de las notas de voz de WhatsApp y Telegram.
+    private val musicMimeTypes = listOf(
+        "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac",
+        "audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav",
+    )
+
+    // Carpetas que guardan audios que no son música (mensajería, grabadoras, llamadas, tonos).
+    private val excludedPathParts = listOf(
+        "whatsapp", "telegram", "messenger", "signal", "viber", "instagram", "facebook",
+        "recording", "recorder", "grabacion", "grabaciones", "grabadora", "grabadas",
+        "callrec", "call_rec", "call recording", "/call/", "llamada",
+        "voice", "voz", "notas de audio", "audio notes",
+        "ringtone", "notification", "alarm", "/sounds/", "tonos", "audiobook", "podcast",
+    )
+
     private fun queryTracks(): List<Map<String, Any?>> {
         val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val usesRelativePath = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        @Suppress("DEPRECATION")
+        val pathColumn = if (usesRelativePath) MediaStore.Audio.Media.RELATIVE_PATH else MediaStore.Audio.Media.DATA
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
@@ -59,11 +78,26 @@ class MainActivity : AudioServiceActivity() {
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DATE_ADDED,
+            pathColumn,
         )
-        // Solo música (no notas de voz ni tonos) de más de 20 segundos.
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 20000"
+        // Solo música de más de 30 segundos, en formatos de música y sin tonos ni alarmas.
+        val placeholders = musicMimeTypes.joinToString(",") { "?" }
+        val selection = buildString {
+            append("${MediaStore.Audio.Media.IS_MUSIC} != 0")
+            append(" AND ${MediaStore.Audio.Media.DURATION} >= 30000")
+            append(" AND ${MediaStore.Audio.Media.IS_RINGTONE} = 0")
+            append(" AND ${MediaStore.Audio.Media.IS_ALARM} = 0")
+            append(" AND ${MediaStore.Audio.Media.IS_NOTIFICATION} = 0")
+            append(" AND ${MediaStore.Audio.Media.IS_PODCAST} = 0")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                append(" AND ${MediaStore.Audio.Media.IS_RECORDING} = 0")
+            }
+            append(" AND ${MediaStore.Audio.Media.MIME_TYPE} IN ($placeholders)")
+        }
         val out = ArrayList<Map<String, Any?>>()
-        contentResolver.query(uri, projection, selection, null, "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC")?.use { c ->
+        contentResolver.query(uri, projection, selection, musicMimeTypes.toTypedArray(),
+            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC")?.use { c ->
+            val iPath = c.getColumnIndexOrThrow(pathColumn)
             val iId = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val iTitle = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val iArtist = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
@@ -72,6 +106,8 @@ class MainActivity : AudioServiceActivity() {
             val iDuration = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val iDate = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
             while (c.moveToNext()) {
+                val path = "/" + (c.getString(iPath) ?: "").lowercase()
+                if (excludedPathParts.any { path.contains(it) }) continue
                 val id = c.getLong(iId)
                 out.add(
                     mapOf(
