@@ -11,6 +11,7 @@ class UpdateInfo {
     required this.url,
     required this.sizeBytes,
     required this.notes,
+    this.mandatory = false,
   });
 
   final int build;
@@ -18,6 +19,12 @@ class UpdateInfo {
   final String url;
   final int sizeBytes;
   final String notes;
+
+  /// Si es obligatoria, el aviso no deja seguir usando la app hasta actualizar.
+  final bool mandatory;
+
+  /// Marca que se pone en las notas de la versión (mensaje del commit) para volverla obligatoria.
+  static final marker = RegExp(r'\[\s*obligatori[ao]\s*\]', caseSensitive: false);
 
   String get sizeLabel => '${(sizeBytes / (1024 * 1024)).toStringAsFixed(0)} MB';
 }
@@ -65,7 +72,9 @@ class UpdateService {
         version: RegExp(r'v([0-9][0-9.]*)').firstMatch(name)?.group(1)?.replaceAll(RegExp(r'\.$'), '') ?? tag,
         url: apk['browser_download_url'] as String,
         sizeBytes: (apk['size'] as num?)?.toInt() ?? 0,
-        notes: ((json['body'] as String?) ?? '').trim(),
+        notes: ((json['body'] as String?) ?? '').replaceAll(UpdateInfo.marker, '').trim(),
+        mandatory: UpdateInfo.marker.hasMatch((json['body'] as String?) ?? '') ||
+            UpdateInfo.marker.hasMatch((json['name'] as String?) ?? ''),
       );
     } catch (_) {
       return null; // Sin internet o GitHub no responde: se intenta la próxima vez.

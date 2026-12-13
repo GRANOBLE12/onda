@@ -17,21 +17,42 @@ class HomeShell extends ConsumerStatefulWidget {
   ConsumerState<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends ConsumerState<HomeShell> {
+class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserver {
   int _tab = 0;
+  bool _dialogOpen = false;
+  DateTime _lastCheck = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Busca actualizaciones unos segundos después de abrir, sin frenar el arranque.
     Future.delayed(const Duration(seconds: 3), _checkUpdates);
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Al volver a la app se revisa otra vez (como máximo cada 30 minutos).
+    if (state == AppLifecycleState.resumed && DateTime.now().difference(_lastCheck) > const Duration(minutes: 30)) {
+      _checkUpdates();
+    }
+  }
+
   Future<void> _checkUpdates() async {
+    if (_dialogOpen) return;
+    _lastCheck = DateTime.now();
     final service = ref.read(updateServiceProvider);
     final info = await service.check();
-    if (info == null || !mounted) return;
+    if (info == null || !mounted || _dialogOpen) return;
+    _dialogOpen = true;
     await showUpdateDialog(context, service, info);
+    _dialogOpen = false;
   }
 
   void _go(int i) => setState(() => _tab = i);

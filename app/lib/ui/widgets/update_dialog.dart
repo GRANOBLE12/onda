@@ -10,7 +10,8 @@ Future<void> showUpdateDialog(BuildContext context, UpdateService service, Updat
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _UpdateDialog(service: service, info: info),
+    // Si es obligatoria, ni el botón atrás ni tocar afuera la cierran.
+    builder: (_) => PopScope(canPop: !info.mandatory, child: _UpdateDialog(service: service, info: info)),
   );
 }
 
@@ -53,7 +54,15 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     if (!mounted) return;
     switch (r) {
       case InstallResult.started:
-        Navigator.pop(context);
+        if (widget.info.mandatory) {
+          // Se queda abierto: si la persona cancela el instalador, puede volver a intentarlo.
+          setState(() {
+            _progress = null;
+            _message = 'Confirma la instalación en la ventana de Android para seguir usando la app.';
+          });
+        } else {
+          Navigator.pop(context);
+        }
       case InstallResult.needsPermission:
         setState(() {
           _progress = null;
@@ -74,7 +83,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     final busy = _progress != null;
     return AlertDialog(
       icon: Icon(Icons.system_update, color: c.accent, size: 32),
-      title: Text('Hay una actualización: v${info.version}'),
+      title: Text(info.mandatory ? 'Actualización obligatoria: v${info.version}' : 'Hay una actualización: v${info.version}'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -82,6 +91,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           if (info.notes.isNotEmpty) ...[
             Text(info.notes, style: TextStyle(color: c.text, height: 1.4)),
             const SizedBox(height: 12),
+          ],
+          if (info.mandatory) ...[
+            Text('Para seguir usando la app necesitas instalar esta versión.',
+                style: TextStyle(color: c.text, fontWeight: FontWeight.w600, height: 1.4)),
+            const SizedBox(height: 8),
           ],
           Text('Descarga de ${info.sizeLabel}. Tus listas y favoritas se conservan.',
               style: TextStyle(color: c.muted, fontSize: 13)),
@@ -98,7 +112,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         ],
       ),
       actions: [
-        if (!busy) TextButton(onPressed: () => Navigator.pop(context), child: const Text('Más tarde')),
+        if (!busy && !info.mandatory) TextButton(onPressed: () => Navigator.pop(context), child: const Text('Más tarde')),
         if (!busy)
           FilledButton(
             onPressed: _file != null ? _install : _start,

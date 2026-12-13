@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:onda/features/library/domain/track.dart';
 import 'package:onda/features/player/application/player_controller.dart';
 import 'package:onda/features/player/domain/playback_mode.dart';
+import 'package:onda/features/updates/update_service.dart';
 
 void main() {
   group('Repetir (Strategy)', () {
@@ -53,6 +54,14 @@ void main() {
       expect(t.artist, 'Artista desconocido');
       expect(t.album, 'Álbum desconocido');
       expect(Track.fromMap(t.toMap()), t);
+    });
+  });
+
+  group('Actualizaciones', () {
+    test('detecta la marca de obligatoria', () {
+      expect(UpdateInfo.marker.hasMatch('Arreglo grave [obligatoria]'), isTrue);
+      expect(UpdateInfo.marker.hasMatch('[ OBLIGATORIO ] cambio'), isTrue);
+      expect(UpdateInfo.marker.hasMatch('Mejoras normales'), isFalse);
     });
   });
 }
