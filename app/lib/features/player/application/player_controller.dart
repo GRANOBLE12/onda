@@ -92,7 +92,15 @@ class EqualizerController extends ChangeNotifier {
   EqualizerController(this._engine, this._prefs) {
     enabled = _prefs.getBool('eq_on') ?? false;
     presetId = _prefs.getString('eq_preset') ?? 'plano';
+    custom = (_prefs.getStringList('eq_custom') ?? const <String>[]).map((v) => double.tryParse(v) ?? 0).toList();
   }
+
+  static const customId = 'personalizado';
+
+  /// Ganancias propias del usuario, en decibeles, una por banda.
+  List<double> custom = [];
+
+  bool get isCustom => presetId == customId;
 
   final AudioEngine _engine;
   final SharedPreferences _prefs;
@@ -140,10 +148,57 @@ class EqualizerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  double _presetValue(int i, EqInfo inf) => preset.valueFor(i, inf.bands.length) / 10 * inf.maxDb;
+
   double bandValue(int i) {
     final inf = displayInfo;
     if (!enabled) return 0;
-    return preset.valueFor(i, inf.bands.length) / 10 * inf.maxDb;
+    if (isCustom) return i < custom.length ? custom[i].clamp(inf.minDb, inf.maxDb).toDouble() : 0;
+    return _presetValue(i, inf);
+  }
+
+  /// El usuario mueve una banda con el dedo: pasa a "Personalizado"
+  /// partiendo de lo que estaba sonando, para que no salte de golpe.
+  Future<void> setCustomBand(int band, double db) async {
+    final inf = displayInfo;
+    if (!isCustom || custom.length != inf.bands.length) {
+      custom = [for (var i = 0; i < inf.bands.length; i++) enabled ? bandValue(i) : 0];
+      presetId = customId;
+      await _prefs.setString('eq_preset', customId);
+    }
+    if (!enabled) {
+      enabled = true;
+      await _prefs.setBool('eq_on', true);
+      await _engine.setEqualizerEnabled(true).catchError((Object _) {});
+    }
+    custom[band] = db.clamp(inf.minDb, inf.maxDb).toDouble();
+    notifyListeners();
+    await _prefs.setStringList('eq_custom', custom.map((v) => v.toStringAsFixed(1)).toList());
+    if (info != null) {
+      try {
+        await _engine.setBandGain(band, custom[band]);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> chooseCustom() async {
+    final inf = displayInfo;
+    if (custom.length != inf.bands.length) {
+      custom = [for (var i = 0; i < inf.bands.length; i++) i < custom.length ? custom[i] : 0];
+    }
+    presetId = customId;
+    enabled = true;
+    await _prefs.setString('eq_preset', customId);
+    await _prefs.setBool('eq_on', true);
+    await _apply();
+    notifyListeners();
+  }
+
+  Future<void> resetCustom() async {
+    custom = [for (var i = 0; i < displayInfo.bands.length; i++) 0];
+    await _prefs.setStringList('eq_custom', custom.map((v) => v.toStringAsFixed(1)).toList());
+    await _apply();
+    notifyListeners();
   }
 
   Future<void> _apply() async {

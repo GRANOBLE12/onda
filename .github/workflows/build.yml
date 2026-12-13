@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  ONDA_VERSION: 1.0.2
+  ONDA_VERSION: 1.0.3
 
 jobs:
   build:
@@ -89,7 +89,10 @@ jobs:
       - name: Publicar en Releases
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ github.event.head_commit.message }}
         run: |
           TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" "Onda-v$ONDA_VERSION.apk" --title "Onda v$ONDA_VERSION (compilación ${{ github.run_number }})" \
-            --notes "APK listo para instalar en Android 7 o superior." --target "${{ github.sha }}"
+          # Las notas son el mensaje del commit sin la primera línea "vX.Y.Z:"; la app las muestra al actualizar.
+          printf '%s\n' "${NOTES:-Mejoras y correcciones.}" | sed -E '1s/^v[0-9.]+:[[:space:]]*//' > notes.txt
+          gh release create "$TAG" "Onda-v$ONDA_VERSION.apk" --title "Onda v$ONDA_VERSION" \
+            --notes-file notes.txt --target "${{ github.sha }}" --latest

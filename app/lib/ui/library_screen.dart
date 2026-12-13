@@ -207,7 +207,7 @@ class _PermissionMessage extends StatelessWidget {
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         Icon(Icons.music_off_outlined, size: 48, color: c.muted),
         const SizedBox(height: 16),
-        Text('Onda necesita permiso para leer tu música.',
+        Text('Música necesita permiso para leer las canciones del teléfono.',
             textAlign: TextAlign.center, style: TextStyle(fontSize: 16, color: c.text)),
         const SizedBox(height: 20),
         FilledButton(onPressed: onRetry, child: const Text('Dar permiso')),

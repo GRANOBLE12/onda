@@ -32,7 +32,7 @@ Future<void> main() async {
       androidNotificationChannelName: 'Reproducción de música',
       androidNotificationOngoing: true,
       androidStopForegroundOnPause: true,
-      androidNotificationIcon: 'mipmap/ic_launcher',
+      androidNotificationIcon: 'drawable/ic_stat_musica',
     ),
   );
 
@@ -60,7 +60,7 @@ class OndaApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = OndaColors.of(ref.watch(themeProvider));
     return MaterialApp(
-      title: 'Onda',
+      title: 'Música',
       debugShowCheckedModeBanner: false,
       theme: buildOndaTheme(colors),
       home: const HomeShell(),

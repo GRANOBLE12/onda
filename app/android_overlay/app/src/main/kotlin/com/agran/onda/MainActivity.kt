@@ -1,6 +1,11 @@
 package com.agran.onda
 
+import android.app.PendingIntent
 import android.content.ContentUris
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.net.Uri
+import android.provider.Settings
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
@@ -13,6 +18,7 @@ import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.Executors
 
 /**
@@ -26,6 +32,41 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "onda/system").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "appVersion" -> {
+                    val info = packageManager.getPackageInfo(packageName, 0)
+                    @Suppress("DEPRECATION")
+                    val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+                    result.success(mapOf("name" to (info.versionName ?: ""), "code" to code))
+                }
+                "updatesDir" -> {
+                    val dir = File(cacheDir, "updates").apply { mkdirs() }
+                    result.success(dir.absolutePath)
+                }
+                "installApk" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.error("NO_PATH", "Falta el archivo", null)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                        // Android pide permitir que Onda instale actualizaciones (una sola vez).
+                        startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                        result.success("NEEDS_PERMISSION")
+                    } else {
+                        executor.execute {
+                            try {
+                                installApk(File(path))
+                                main.post { result.success("STARTED") }
+                            } catch (e: Exception) {
+                                main.post { result.error("INSTALL_FAILED", e.message, null) }
+                            }
+                        }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "onda/media").setMethodCallHandler { call, result ->
             when (call.method) {
                 "queryTracks" -> executor.execute {
@@ -129,6 +170,46 @@ class MainActivity : AudioServiceActivity() {
             }
         }
         return out
+    }
+
+    /** Instala la actualización con el instalador oficial de Android (pide confirmación al usuario). */
+    private fun installApk(file: File) {
+        val installer = packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(packageName)
+        val sessionId = installer.createSession(params)
+        installer.openSession(sessionId).use { session ->
+            file.inputStream().use { input ->
+                session.openWrite("onda.apk", 0, file.length()).use { out ->
+                    input.copyTo(out)
+                    session.fsync(out)
+                }
+            }
+            val intent = Intent(this, MainActivity::class.java).setAction(ACTION_INSTALL_STATUS)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+            val pending = PendingIntent.getActivity(this, sessionId, intent, flags)
+            session.commit(pending.intentSender)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action != ACTION_INSTALL_STATUS) return
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            val confirm: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_INTENT)
+            }
+            confirm?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
+
+    companion object {
+        private const val ACTION_INSTALL_STATUS = "com.agran.onda.INSTALL_STATUS"
     }
 
     private fun artwork(id: Long, size: Int): ByteArray? {

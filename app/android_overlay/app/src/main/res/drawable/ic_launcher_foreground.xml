@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo de Música: disco verde lima con barras de ecualizador -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#D4FF3A" android:pathData="M23,54 a31,31 0 1,0 62,0 a31,31 0 1,0 -62,0 Z"/>
+    <path android:strokeColor="#B6E21C" android:strokeWidth="1.2" android:fillColor="#00000000"
+        android:pathData="M28.5,54 a25.5,25.5 0 1,0 51,0 a25.5,25.5 0 1,0 -51,0 Z"/>
+    <path android:strokeColor="#0D0E12" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M41,49 L41,59 M47.5,44 L47.5,64 M54,39 L54,69 M60.5,45 L60.5,63 M67,50 L67,58"/>
+</vector>

@@ -177,7 +177,7 @@ class _TopBar extends StatelessWidget {
         Expanded(
           child: Column(children: [
             Text('REPRODUCIENDO', style: TextStyle(fontSize: 11, letterSpacing: 1, color: c.muted)),
-            Text('Onda', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.text)),
+            Text('Música', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.text)),
           ]),
         ),
         const SizedBox(width: 48),

@@ -1,21 +1,38 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/palette.dart';
+import '../core/providers.dart';
 import 'library_screen.dart';
 import 'playlists_screen.dart';
 import 'sound_screen.dart';
 import 'widgets/mini_player.dart';
+import 'widgets/update_dialog.dart';
 
 /// Estructura principal: tres pestañas y el mini reproductor encima de la barra.
-class HomeShell extends StatefulWidget {
+class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
 
   @override
-  State<HomeShell> createState() => _HomeShellState();
+  ConsumerState<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends ConsumerState<HomeShell> {
   int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Busca actualizaciones unos segundos después de abrir, sin frenar el arranque.
+    Future.delayed(const Duration(seconds: 3), _checkUpdates);
+  }
+
+  Future<void> _checkUpdates() async {
+    final service = ref.read(updateServiceProvider);
+    final info = await service.check();
+    if (info == null || !mounted) return;
+    await showUpdateDialog(context, service, info);
+  }
 
   void _go(int i) => setState(() => _tab = i);
 
