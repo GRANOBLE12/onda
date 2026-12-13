@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  ONDA_VERSION: 1.0.5
+  ONDA_VERSION: 1.0.6
 
 jobs:
   build:
@@ -56,6 +56,14 @@ jobs:
       - name: Compilar APK
         working-directory: build_app
         run: flutter build apk --release --build-name=$ONDA_VERSION --build-number=${{ github.run_number }}
+
+      - name: Verificar recursos usados por nombre
+        working-directory: build_app
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump resources build/app/outputs/flutter-apk/app-release.apk | grep -q "drawable/ic_stat_musica" \
+            || { echo "::error::Falta drawable/ic_stat_musica en el APK"; exit 1; }
+          echo "Ícono de notificación presente"
 
       - name: Firmar con la llave de Onda
         working-directory: build_app
