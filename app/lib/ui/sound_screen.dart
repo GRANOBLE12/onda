@@ -7,6 +7,7 @@ import '../core/palette.dart';
 import '../core/providers.dart';
 import '../features/player/application/player_controller.dart';
 import '../features/system/battery_service.dart';
+import 'download_sheet.dart';
 import 'widgets/update_dialog.dart';
 
 /// Ecualizador, temporizador y apariencia.
@@ -43,6 +44,27 @@ class SoundScreen extends ConsumerWidget {
                     _Title(icon: Icons.folder_outlined, text: 'Carpetas de música'),
                     const SizedBox(height: 4),
                     Text('Elige qué carpetas aparecen en tu biblioteca.', style: TextStyle(fontSize: 13, color: c.muted)),
+                  ]),
+                ),
+                Icon(Icons.chevron_right, color: c.muted),
+              ]),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        _Card(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => showDownloadSheet(context),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    _Title(icon: Icons.download_rounded, text: 'Descargar música'),
+                    const SizedBox(height: 4),
+                    Text('Busca una canción por nombre y guárdala en tu biblioteca.',
+                        style: TextStyle(fontSize: 13, color: c.muted)),
                   ]),
                 ),
                 Icon(Icons.chevron_right, color: c.muted),
