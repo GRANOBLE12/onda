@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
-/// Asegura que una URL tenga protocolo y host válidos.
 String _fixUrl(String? raw) {
   if (raw == null || raw.isEmpty) return '';
   final u = raw.trim();
@@ -13,7 +12,6 @@ String _fixUrl(String? raw) {
   return 'https://$u';
 }
 
-/// Datos del video antes de descargar.
 class VideoMeta {
   const VideoMeta({
     required this.id,
@@ -29,8 +27,6 @@ class VideoMeta {
   final String artist;
   final Duration? duration;
   final String thumbnailUrl;
-
-  /// Canal de YouTube, para mostrar en los resultados de búsqueda.
   final String channel;
 
   static VideoMeta fromVideo(Video v) {
@@ -48,7 +44,6 @@ class VideoMeta {
 
 class DownloadCancelled implements Exception {}
 
-/// Artista (canal de YouTube) encontrado al buscar.
 class ArtistMeta {
   const ArtistMeta({required this.id, required this.name, required this.imageUrl});
   final String id;
@@ -56,23 +51,15 @@ class ArtistMeta {
   final String imageUrl;
 }
 
-/// Módulo de descargas, separado del reproductor. Solo para uso personal.
 class YoutubeDownloader {
   static const _system = MethodChannel('onda/system');
 
-  /// Saca el primer enlace de un texto compartido ("Mira esto https://youtu.be/…").
   static String? extractUrl(String text) => RegExp(r'https?://\S+').firstMatch(text)?.group(0);
-
   static bool isYoutube(String? url) => url != null && VideoId.parseVideoId(url) != null;
 
-  /// Clientes válidos para youtube_explode_dart 3.1.0.
-  /// androidSdkless y androidMusic son los más estables para audio sin 403.
+  /// Solo androidVr: verificado que puede firmar enlaces directos sin 403.
   static final List<YoutubeApiClient> _clients = [
-    YoutubeApiClient.androidSdkless,
-    YoutubeApiClient.androidMusic,
-    YoutubeApiClient.safari,
     YoutubeApiClient.androidVr,
-    YoutubeApiClient.android,
   ];
 
   Future<VideoMeta> info(String url) async {
@@ -84,7 +71,6 @@ class YoutubeDownloader {
     }
   }
 
-  /// Busca artistas (canales). Pone primero los canales oficiales de música ("- Topic").
   Future<List<ArtistMeta>> searchArtists(String query) async {
     final yt = YoutubeExplode();
     try {
@@ -103,7 +89,6 @@ class YoutubeDownloader {
     }
   }
 
-  /// Canciones subidas por un artista (las más recientes primero).
   Future<List<VideoMeta>> artistSongs(String channelId) async {
     final yt = YoutubeExplode();
     try {
@@ -118,7 +103,6 @@ class YoutubeDownloader {
     }
   }
 
-  /// Busca canciones por nombre. Quita transmisiones en vivo y videos de más de 20 minutos.
   Future<List<VideoMeta>> search(String query) async {
     final yt = YoutubeExplode();
     try {
@@ -133,73 +117,61 @@ class YoutubeDownloader {
     }
   }
 
-  /// Descarga solo el audio y devuelve el archivo temporal.
   Future<({File file, String mime, String ext})> download(
     String videoId,
     void Function(double progress) onProgress, {
     required bool Function() cancelled,
   }) async {
     final yt = YoutubeExplode();
-    Object? lastError;
+    File? file;
+    try {
+      final manifest = await yt.videos.streams.getManifest(
+        videoId,
+        ytClients: _clients,
+      );
+      final audios = manifest.audioOnly;
+      if (audios.isEmpty) throw Exception('Este video no tiene audio disponible.');
 
-    for (final client in _clients) {
-      File? file;
-      try {
-        final manifest = await yt.videos.streams.getManifest(
-          videoId,
-          ytClients: [client],
-        );
-        final audios = manifest.audioOnly;
-        if (audios.isEmpty) throw Exception('Este video no tiene audio disponible.');
+      // Prioriza M4A (mp4) para máxima compatibilidad en Android.
+      final mp4 = audios.where((s) => s.container == StreamContainer.mp4);
+      final audio = (mp4.isNotEmpty ? mp4 : audios).withHighestBitrate();
 
-        // Prioriza M4A (mp4) para máxima compatibilidad en Android.
-        final mp4 = audios.where((s) => s.container == StreamContainer.mp4);
-        final audio = (mp4.isNotEmpty ? mp4 : audios).withHighestBitrate();
-
-        final audioUrl = _fixUrl(audio.url.toString());
-        if (!audioUrl.startsWith('http://') && !audioUrl.startsWith('https://')) {
-          throw Exception('URI sin host: $audioUrl');
-        }
-
-        final isMp4 = audio.container == StreamContainer.mp4;
-
-        String? dir = await _system.invokeMethod<String>('tempDir');
-        if (dir == null || dir.trim().isEmpty) {
-          dir = Directory.systemTemp.path;
-        }
-
-        file = File('$dir/$videoId.${isMp4 ? 'm4a' : 'webm'}');
-        final sink = file.openWrite();
-        final total = audio.size.totalBytes;
-        var received = 0;
-        try {
-          await for (final chunk in yt.videos.streams.get(audio)) {
-            if (cancelled()) throw DownloadCancelled();
-            sink.add(chunk);
-            received += chunk.length;
-            if (total > 0) onProgress(received / total);
-          }
-          await sink.flush();
-        } finally {
-          await sink.close();
-        }
-        yt.close();
-        return (file: file, mime: isMp4 ? 'audio/mp4' : 'audio/webm', ext: isMp4 ? 'm4a' : 'webm');
-      } catch (e) {
-        if (file != null && await file.exists()) await file.delete();
-        if (e is DownloadCancelled) {
-          yt.close();
-          rethrow;
-        }
-        lastError = e;
+      final audioUrl = _fixUrl(audio.url.toString());
+      if (!audioUrl.startsWith('http://') && !audioUrl.startsWith('https://')) {
+        throw Exception('URI sin host: $audioUrl');
       }
-    }
 
-    yt.close();
-    throw lastError ?? Exception('No se pudo descargar esta canción.');
+      final isMp4 = audio.container == StreamContainer.mp4;
+
+      String? dir = await _system.invokeMethod<String>('tempDir');
+      if (dir == null || dir.trim().isEmpty) {
+        dir = Directory.systemTemp.path;
+      }
+
+      file = File('$dir/$videoId.${isMp4 ? 'm4a' : 'webm'}');
+      final sink = file.openWrite();
+      final total = audio.size.totalBytes;
+      var received = 0;
+      try {
+        await for (final chunk in yt.videos.streams.get(audio)) {
+          if (cancelled()) throw DownloadCancelled();
+          sink.add(chunk);
+          received += chunk.length;
+          if (total > 0) onProgress(received / total);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      return (file: file, mime: isMp4 ? 'audio/mp4' : 'audio/webm', ext: isMp4 ? 'm4a' : 'webm');
+    } catch (e) {
+      if (file != null && await file.exists()) await file.delete();
+      rethrow;
+    } finally {
+      yt.close();
+    }
   }
 
-  /// Guarda el audio en la carpeta Música/Musica del teléfono y devuelve su id en Android.
   Future<int> saveToMusic(File file, {required String artist, required String title, required String mime, required String ext}) async {
     final base = artist.isEmpty ? title : '$artist - $title';
     final name = '${base.replaceAll(RegExp(r'[\\/:*?"<>|]'), '').trim()}.$ext';
@@ -207,7 +179,6 @@ class YoutubeDownloader {
     return (id ?? -1).toInt();
   }
 
-  /// "Artista - Canción (Video Oficial)" → ("Artista", "Canción").
   static (String, String) splitArtistTitle(String rawTitle, String channel) {
     var title = rawTitle
         .replaceAll(
