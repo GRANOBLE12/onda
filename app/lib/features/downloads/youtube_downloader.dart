@@ -65,9 +65,12 @@ class YoutubeDownloader {
 
   static bool isYoutube(String? url) => url != null && VideoId.parseVideoId(url) != null;
 
-  /// Clientes compatibles con tu versión actual de youtube_explode_dart.
-  static const _clients = [
+  /// Clientes válidos para youtube_explode_dart 3.1.0.
+  /// androidSdkless y androidMusic son los más estables para audio sin 403.
+  static final List<YoutubeApiClient> _clients = [
     YoutubeApiClient.androidSdkless,
+    YoutubeApiClient.androidMusic,
+    YoutubeApiClient.safari,
     YoutubeApiClient.androidVr,
     YoutubeApiClient.android,
   ];
@@ -131,7 +134,6 @@ class YoutubeDownloader {
   }
 
   /// Descarga solo el audio y devuelve el archivo temporal.
-  /// Prueba automáticamente varios clientes de YouTube si alguno falla.
   Future<({File file, String mime, String ext})> download(
     String videoId,
     void Function(double progress) onProgress, {
@@ -150,11 +152,10 @@ class YoutubeDownloader {
         final audios = manifest.audioOnly;
         if (audios.isEmpty) throw Exception('Este video no tiene audio disponible.');
 
-        // M4A primero: lo abre cualquier reproductor y Android lo reconoce como música.
+        // Prioriza M4A (mp4) para máxima compatibilidad en Android.
         final mp4 = audios.where((s) => s.container == StreamContainer.mp4);
         final audio = (mp4.isNotEmpty ? mp4 : audios).withHighestBitrate();
 
-        // Validar que la URL del stream tenga host válido antes de descargar.
         final audioUrl = _fixUrl(audio.url.toString());
         if (!audioUrl.startsWith('http://') && !audioUrl.startsWith('https://')) {
           throw Exception('URI sin host: $audioUrl');
@@ -191,7 +192,6 @@ class YoutubeDownloader {
           rethrow;
         }
         lastError = e;
-        // Continúa con el siguiente cliente
       }
     }
 
