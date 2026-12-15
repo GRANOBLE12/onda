@@ -48,7 +48,7 @@ def resolve(video_id):
 
     if result.returncode != 0 or '|||' not in result.stdout:
         detalle = (result.stderr or result.stdout or 'no se pudo resolver el video').strip()
-        return jsonify(error=detalle[-1800:], stdout_tail=result.stdout[-500:]), 502
+        return jsonify(error=detalle[:3000], stdout_tail=result.stdout[-500:]), 502
 
     url, ext = result.stdout.strip().split('|||', 1)
     mime = EXT_TO_MIME.get(ext, f'audio/{ext}')
