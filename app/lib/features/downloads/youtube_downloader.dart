@@ -58,10 +58,13 @@ class YoutubeDownloader {
   static bool isYoutube(String? url) => url != null && VideoId.parseVideoId(url) != null;
 
   /// Varios "clientes" en cadena: si YouTube bloquea uno, se prueba el siguiente.
+  /// ios, mweb y tvEmbedded son los más estables actualmente para evitar el 403.
   static const _clients = [
-    YoutubeApiClient.androidSdkless,
-    YoutubeApiClient.androidVr,
+    YoutubeApiClient.ios,
+    YoutubeApiClient.mweb,
+    YoutubeApiClient.tvEmbedded,
     YoutubeApiClient.android,
+    YoutubeApiClient.androidVr,
   ];
 
   Future<VideoMeta> info(String url) async {
@@ -123,45 +126,61 @@ class YoutubeDownloader {
   }
 
   /// Descarga solo el audio y devuelve el archivo temporal.
+  /// Prueba automáticamente varios clientes de YouTube si alguno devuelve 403.
   Future<({File file, String mime, String ext})> download(
     String videoId,
     void Function(double progress) onProgress, {
     required bool Function() cancelled,
   }) async {
     final yt = YoutubeExplode();
-    File? file;
-    try {
-      final manifest = await yt.videos.streams.getManifest(videoId, ytClients: _clients);
-      final audios = manifest.audioOnly;
-      if (audios.isEmpty) throw Exception('Este video no tiene audio disponible.');
-      // M4A primero: lo abre cualquier reproductor y Android lo reconoce como música.
-      final mp4 = audios.where((s) => s.container == StreamContainer.mp4);
-      final audio = (mp4.isNotEmpty ? mp4 : audios).withHighestBitrate();
-      final isMp4 = audio.container == StreamContainer.mp4;
+    Object? lastError;
 
-      final dir = await _system.invokeMethod<String>('tempDir');
-      file = File('$dir/$videoId.${isMp4 ? 'm4a' : 'webm'}');
-      final sink = file.openWrite();
-      final total = audio.size.totalBytes;
-      var received = 0;
+    for (final client in _clients) {
+      File? file;
       try {
-        await for (final chunk in yt.videos.streams.get(audio)) {
-          if (cancelled()) throw DownloadCancelled();
-          sink.add(chunk);
-          received += chunk.length;
-          if (total > 0) onProgress(received / total);
+        final manifest = await yt.videos.streams.getManifest(
+          videoId,
+          ytClients: [client],
+        );
+        final audios = manifest.audioOnly;
+        if (audios.isEmpty) throw Exception('Este video no tiene audio disponible.');
+
+        // M4A primero: lo abre cualquier reproductor y Android lo reconoce como música.
+        final mp4 = audios.where((s) => s.container == StreamContainer.mp4);
+        final audio = (mp4.isNotEmpty ? mp4 : audios).withHighestBitrate();
+        final isMp4 = audio.container == StreamContainer.mp4;
+
+        final dir = await _system.invokeMethod<String>('tempDir');
+        file = File('$dir/$videoId.${isMp4 ? 'm4a' : 'webm'}');
+        final sink = file.openWrite();
+        final total = audio.size.totalBytes;
+        var received = 0;
+        try {
+          await for (final chunk in yt.videos.streams.get(audio)) {
+            if (cancelled()) throw DownloadCancelled();
+            sink.add(chunk);
+            received += chunk.length;
+            if (total > 0) onProgress(received / total);
+          }
+          await sink.flush();
+        } finally {
+          await sink.close();
         }
-        await sink.flush();
-      } finally {
-        await sink.close();
+        yt.close();
+        return (file: file, mime: isMp4 ? 'audio/mp4' : 'audio/webm', ext: isMp4 ? 'm4a' : 'webm');
+      } catch (e) {
+        if (file != null && await file.exists()) await file.delete();
+        if (e is DownloadCancelled) {
+          yt.close();
+          rethrow;
+        }
+        lastError = e;
+        // Continúa con el siguiente cliente
       }
-      return (file: file, mime: isMp4 ? 'audio/mp4' : 'audio/webm', ext: isMp4 ? 'm4a' : 'webm');
-    } catch (e) {
-      if (file != null && await file.exists()) await file.delete();
-      rethrow;
-    } finally {
-      yt.close();
     }
+
+    yt.close();
+    throw lastError ?? Exception('No se pudo descargar esta canción.');
   }
 
   /// Guarda el audio en la carpeta Música/Musica del teléfono y devuelve su id en Android.
