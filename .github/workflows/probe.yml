@@ -1,0 +1,13 @@
+name: Probar descargas
+on:
+  workflow_dispatch:
+  push:
+    paths: ['tools/ytprobe/**', '.github/workflows/probe.yml']
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get && dart run bin/probe.dart
+        working-directory: tools/ytprobe
