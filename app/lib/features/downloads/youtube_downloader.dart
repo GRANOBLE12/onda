@@ -57,9 +57,17 @@ class YoutubeDownloader {
   static String? extractUrl(String text) => RegExp(r'https?://\S+').firstMatch(text)?.group(0);
   static bool isYoutube(String? url) => url != null && VideoId.parseVideoId(url) != null;
 
-  /// Solo androidVr: verificado que puede firmar enlaces directos sin 403.
+  /// androidSdkless: documentado por el paquete como "no requiere PO Token,
+  /// mejor compatibilidad, sin 403". androidVr queda de respaldo (ya
+  /// verificado que firma enlaces directos). tv es el fallback que el propio
+  /// paquete usa para videos restringidos, pero solo si no se pasa
+  /// `ytClients`; como aquí sí se pasa, se agrega explícito.
+  /// getManifest prueba cada cliente por separado y junta los streams que
+  /// sí respondan, así que basta con que uno de los tres funcione.
   static final List<YoutubeApiClient> _clients = [
+    YoutubeApiClient.androidSdkless,
     YoutubeApiClient.androidVr,
+    YoutubeApiClient.tv,
   ];
 
   Future<VideoMeta> info(String url) async {
