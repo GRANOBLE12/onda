@@ -59,15 +59,15 @@ class YoutubeDownloader {
 
   /// androidSdkless: documentado por el paquete como "no requiere PO Token,
   /// mejor compatibilidad, sin 403". androidVr queda de respaldo (ya
-  /// verificado que firma enlaces directos). tv es el fallback que el propio
-  /// paquete usa para videos restringidos, pero solo si no se pasa
-  /// `ytClients`; como aquí sí se pasa, se agrega explícito.
-  /// getManifest prueba cada cliente por separado y junta los streams que
-  /// sí respondan, así que basta con que uno de los tres funcione.
+  /// verificado que firma enlaces directos).
+  /// No se usa `tv`: sus streams vienen con `signatureCipher` en vez de
+  /// `url`, y sin un jsSolver (que necesitaría Deno, inviable en Android)
+  /// el paquete revienta con "No host specified in URI" en vez de fallar
+  /// limpio — además tapa el error real del cliente anterior al ser el
+  /// último de la lista.
   static final List<YoutubeApiClient> _clients = [
     YoutubeApiClient.androidSdkless,
     YoutubeApiClient.androidVr,
-    YoutubeApiClient.tv,
   ];
 
   Future<VideoMeta> info(String url) async {
