@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:onda/features/downloads/youtube_downloader.dart';
 import 'package:onda/features/library/domain/track.dart';
 import 'package:onda/features/lyrics/lyrics_repository.dart';
 import 'package:onda/features/player/application/player_controller.dart';
@@ -77,6 +78,14 @@ void main() {
       expect(l.indexAt(const Duration(seconds: 2)), 0);
       expect(l.indexAt(const Duration(seconds: 10)), 1);
       expect(l.indexAt(const Duration(minutes: 5)), 2);
+    });
+  });
+
+  group('Descargas: nombre y artista', () {
+    test('separa artista y canción y limpia el título', () {
+      expect(YoutubeDownloader.splitArtistTitle('Karol G - Provenza (Official Video)', 'KarolGVEVO'), ('Karol G', 'Provenza'));
+      expect(YoutubeDownloader.splitArtistTitle('Abusadora [Video Oficial]', 'Oro Solido - Topic'), ('Oro Solido', 'Abusadora'));
+      expect(YoutubeDownloader.extractUrl('Mira esto https://youtu.be/abc123XYZ_0 jaja'), 'https://youtu.be/abc123XYZ_0');
     });
   });
 }

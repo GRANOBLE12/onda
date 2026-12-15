@@ -66,6 +66,13 @@ class TrackRepositoryImpl implements TrackRepository {
   }
 
   @override
+  Future<void> rememberNames(int trackId, {required String title, required String artist}) => _db.db.insert(
+        'track_edits',
+        {'trackId': trackId, 'title': title.trim().isEmpty ? null : title.trim(), 'artist': artist.trim().isEmpty ? null : artist.trim()},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+  @override
   Future<List<Track>> scan() async {
     final tracks = await _withEdits(await _source.query());
     await _db.db.transaction((txn) async {

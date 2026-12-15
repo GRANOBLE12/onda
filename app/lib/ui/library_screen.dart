@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../core/palette.dart';
 import '../core/providers.dart';
 import '../features/library/domain/track.dart';
+import 'download_sheet.dart';
 import 'group_screen.dart';
 import 'widgets/artwork.dart';
 import 'widgets/track_tile.dart';
@@ -56,8 +58,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             Row(
               children: [
                 Expanded(
-                  child: Text('Tu música',
-                      style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: c.text)),
+                  child: GestureDetector(
+                    // Acceso escondido a las descargas.
+                    onLongPress: () {
+                      HapticFeedback.mediumImpact();
+                      showDownloadSheet(context);
+                    },
+                    child: Text('Tu música',
+                        style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: c.text)),
+                  ),
                 ),
                 if (lib.loading) ...[
                   SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent)),

@@ -2,6 +2,10 @@ package com.agran.onda
 
 import android.app.PendingIntent
 import android.content.ContentUris
+import android.content.ContentValues
+import android.media.MediaScannerConnection
+import android.os.Bundle
+import android.os.Environment
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.media.AudioDeviceInfo
@@ -22,6 +26,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
 
 /**
@@ -56,6 +63,28 @@ class MainActivity : AudioServiceActivity() {
                     result.success(tryStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))))
                 }
                 "manufacturer" -> result.success(Build.MANUFACTURER ?: "")
+                "tempDir" -> result.success(File(cacheDir, "descargas").apply { mkdirs() }.absolutePath)
+                "takeSharedText" -> {
+                    result.success(pendingShare)
+                    pendingShare = null
+                }
+                "saveToMusic" -> {
+                    val path = call.argument<String>("path")
+                    val name = call.argument<String>("name") ?: "cancion.m4a"
+                    val mime = call.argument<String>("mime") ?: "audio/mp4"
+                    if (path == null) {
+                        result.error("NO_PATH", "Falta el archivo", null)
+                    } else {
+                        executor.execute {
+                            try {
+                                val id = saveToMusic(File(path), name, mime)
+                                main.post { result.success(id) }
+                            } catch (e: Exception) {
+                                main.post { result.error("SAVE_FAILED", e.message, null) }
+                            }
+                        }
+                    }
+                }
                 "externalOutput" -> {
                     // ¿Sigue conectado un carro, casco o audífono como salida de audio?
                     val am = getSystemService(AUDIO_SERVICE) as AudioManager
@@ -253,8 +282,63 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    /** Texto compartido desde otra app (enlace de YouTube), esperando a que Flutter lo pida. */
+    private var pendingShare: String? = null
+
+    private fun captureShare(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            pendingShare = intent.getStringExtra(Intent.EXTRA_TEXT)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        captureShare(intent)
+    }
+
+    /** Guarda el audio en Música/Musica, visible para cualquier reproductor. */
+    private fun saveToMusic(src: File, name: String, mime: String): Long {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, name)
+                put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/Musica")
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val uri = contentResolver.insert(collection, values) ?: throw IOException("No se pudo crear el archivo")
+            try {
+                contentResolver.openOutputStream(uri)?.use { out -> src.inputStream().use { it.copyTo(out) } }
+                    ?: throw IOException("No se pudo escribir el archivo")
+                values.clear()
+                values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+            } catch (e: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw e
+            } finally {
+                src.delete()
+            }
+            return ContentUris.parseId(uri)
+        }
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Musica").apply { mkdirs() }
+        val dest = File(dir, name)
+        src.copyTo(dest, overwrite = true)
+        src.delete()
+        val latch = CountDownLatch(1)
+        var id = -1L
+        MediaScannerConnection.scanFile(this, arrayOf(dest.absolutePath), arrayOf(mime)) { _, uri ->
+            if (uri != null) id = ContentUris.parseId(uri)
+            latch.countDown()
+        }
+        latch.await(10, TimeUnit.SECONDS)
+        return id
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        captureShare(intent)
         if (intent.action != ACTION_INSTALL_STATUS) return
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {

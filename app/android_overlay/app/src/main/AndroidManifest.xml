@@ -4,6 +4,8 @@
     <!-- Leer la música: Android 13+ usa READ_MEDIA_AUDIO; antes, almacenamiento -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+    <!-- Solo Android 7 a 9: guardar descargas en la carpeta Música -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
     <!-- Reproducción en segundo plano y notificación -->
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
@@ -38,6 +40,19 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+
+        <!-- Opción "Descargar con Música" al compartir un enlace (por ejemplo desde YouTube) -->
+        <activity-alias
+            android:name=".DescargarConMusica"
+            android:targetActivity=".MainActivity"
+            android:label="Descargar con Música"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+        </activity-alias>
 
         <!-- Servicio de audio: segundo plano, Bluetooth (AVRCP) y Android Auto -->
         <service

@@ -15,6 +15,9 @@ abstract class TrackRepository {
   /// Se aplican encima de lo que diga Android, en cada escaneo.
   Future<Track> saveEdit(Track track, {required String title, required String artist, required String album});
 
+  /// Nombre y artista para una canción recién descargada (por su id en Android).
+  Future<void> rememberNames(int trackId, {required String title, required String artist});
+
   /// Carátula reducida de una canción, o null si no tiene.
   Future<Uint8List?> artwork(int trackId, {int size = 160});
 }

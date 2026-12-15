@@ -1,0 +1,134 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:youtube_explode_dart/youtube_explode_dart.dart';
+
+/// Datos del video antes de descargar.
+class VideoMeta {
+  const VideoMeta({
+    required this.id,
+    required this.title,
+    required this.artist,
+    required this.duration,
+    required this.thumbnailUrl,
+  });
+
+  final String id;
+  final String title;
+  final String artist;
+  final Duration? duration;
+  final String thumbnailUrl;
+}
+
+class DownloadCancelled implements Exception {}
+
+/// Módulo de descargas, separado del reproductor. Solo para uso personal.
+/// Si YouTube cambia algo y deja de funcionar, el resto de la app no se ve afectado.
+class YoutubeDownloader {
+  static const _system = MethodChannel('onda/system');
+
+  /// Saca el primer enlace de un texto compartido ("Mira esto https://youtu.be/…").
+  static String? extractUrl(String text) => RegExp(r'https?://\S+').firstMatch(text)?.group(0);
+
+  static bool isYoutube(String? url) => url != null && VideoId.parseVideoId(url) != null;
+
+  /// Varios "clientes" en cadena: si YouTube bloquea uno, se prueba el siguiente.
+  static const _clients = [
+    YoutubeApiClient.androidSdkless,
+    YoutubeApiClient.androidVr,
+    YoutubeApiClient.android,
+  ];
+
+  Future<VideoMeta> info(String url) async {
+    final yt = YoutubeExplode();
+    try {
+      final v = await yt.videos.get(VideoId(url));
+      final (artist, title) = splitArtistTitle(v.title, v.author);
+      return VideoMeta(
+        id: v.id.value,
+        title: title,
+        artist: artist,
+        duration: v.duration,
+        thumbnailUrl: v.thumbnails.highResUrl,
+      );
+    } finally {
+      yt.close();
+    }
+  }
+
+  /// Descarga solo el audio y devuelve el archivo temporal.
+  Future<({File file, String mime, String ext})> download(
+    String videoId,
+    void Function(double progress) onProgress, {
+    required bool Function() cancelled,
+  }) async {
+    final yt = YoutubeExplode();
+    File? file;
+    try {
+      final manifest = await yt.videos.streams.getManifest(videoId, ytClients: _clients);
+      final audios = manifest.audioOnly;
+      if (audios.isEmpty) throw Exception('Este video no tiene audio disponible.');
+      // M4A primero: lo abre cualquier reproductor y Android lo reconoce como música.
+      final mp4 = audios.where((s) => s.container == StreamContainer.mp4);
+      final audio = (mp4.isNotEmpty ? mp4 : audios).withHighestBitrate();
+      final isMp4 = audio.container == StreamContainer.mp4;
+
+      final dir = await _system.invokeMethod<String>('tempDir');
+      file = File('$dir/$videoId.${isMp4 ? 'm4a' : 'webm'}');
+      final sink = file.openWrite();
+      final total = audio.size.totalBytes;
+      var received = 0;
+      try {
+        await for (final chunk in yt.videos.streams.get(audio)) {
+          if (cancelled()) throw DownloadCancelled();
+          sink.add(chunk);
+          received += chunk.length;
+          if (total > 0) onProgress(received / total);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      return (file: file, mime: isMp4 ? 'audio/mp4' : 'audio/webm', ext: isMp4 ? 'm4a' : 'webm');
+    } catch (e) {
+      if (file != null && await file.exists()) await file.delete();
+      rethrow;
+    } finally {
+      yt.close();
+    }
+  }
+
+  /// Guarda el audio en la carpeta Música/Musica del teléfono y devuelve su id en Android.
+  Future<int> saveToMusic(File file, {required String artist, required String title, required String mime, required String ext}) async {
+    final base = artist.isEmpty ? title : '$artist - $title';
+    final name = '${base.replaceAll(RegExp(r'[\\/:*?"<>|]'), '').trim()}.$ext';
+    final id = await _system.invokeMethod<num>('saveToMusic', {'path': file.path, 'name': name, 'mime': mime});
+    return (id ?? -1).toInt();
+  }
+
+  /// "Artista - Canción (Video Oficial)" → ("Artista", "Canción").
+  static (String, String) splitArtistTitle(String rawTitle, String channel) {
+    var title = rawTitle
+        .replaceAll(
+            RegExp(
+                r'\s*[\(\[][^\)\]]*(official|oficial|video|audio|lyric|letra|visualizer|visualiser|hd|4k|remaster)[^\)\]]*[\)\]]',
+                caseSensitive: false),
+            '')
+        .replaceAll(RegExp(r'\s*\|.*$'), '')
+        .replaceAll(RegExp(r'\s{2,}'), ' ')
+        .trim();
+    var artist = channel
+        .replaceAll(RegExp(r'\s*-\s*Topic$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'VEVO$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\s*(Official|Oficial)$', caseSensitive: false), '')
+        .trim();
+    final dash = RegExp(r'\s[-–—]\s').firstMatch(title);
+    if (dash != null) {
+      artist = title.substring(0, dash.start).trim();
+      title = title.substring(dash.end).trim();
+    }
+    title = title.replaceAll(RegExp(r'^["“]|["”]$'), '').trim();
+    return (artist, title.isEmpty ? rawTitle : title);
+  }
+}

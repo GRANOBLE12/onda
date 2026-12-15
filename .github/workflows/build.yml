@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  ONDA_VERSION: 1.2.4
+  ONDA_VERSION: 1.3.0
 
 jobs:
   build:
@@ -37,7 +37,7 @@ jobs:
           cp -r ../app/lib ./lib
           cp -r ../app/test ./test
           cp -r ../app/android_overlay/. ./android/
-          flutter pub add just_audio audio_service audio_session flutter_riverpod sqflite path shared_preferences permission_handler
+          flutter pub add just_audio audio_service audio_session flutter_riverpod sqflite path shared_preferences permission_handler youtube_explode_dart
           F=android/app/build.gradle.kts; [ -f "$F" ] || F=android/app/build.gradle
           sed -i -E 's/minSdk(Version)?[[:space:]]*=?[[:space:]]*flutter\.minSdkVersion/minSdk = 24/' "$F"
           sed -i -E 's/compileSdk(Version)?[[:space:]]*=?[[:space:]]*flutter\.compileSdkVersion/compileSdk = 37/' "$F"

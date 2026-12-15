@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/palette.dart';
 import '../core/providers.dart';
+import '../features/downloads/youtube_downloader.dart';
+import 'download_sheet.dart';
 import 'library_screen.dart';
 import 'playlists_screen.dart';
 import 'sound_screen.dart';
@@ -26,6 +29,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkShared());
     // Busca actualizaciones unos segundos después de abrir, sin frenar el arranque.
     // (El ajuste de batería no se pide solo: está en Sonido › Pantalla apagada, por si hace falta.)
     Future.delayed(const Duration(seconds: 3), _checkUpdates);
@@ -37,8 +41,24 @@ class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserv
     super.dispose();
   }
 
+  static const _system = MethodChannel('onda/system');
+
+  /// ¿Llegó un enlace compartido desde YouTube? Abre la ventana de descarga.
+  Future<void> _checkShared() async {
+    String? text;
+    try {
+      text = await _system.invokeMethod<String>('takeSharedText');
+    } catch (_) {}
+    final url = YoutubeDownloader.extractUrl(text ?? '');
+    if (url == null || !mounted || !YoutubeDownloader.isYoutube(url)) return;
+    _dialogOpen = true;
+    await showDownloadSheet(context, initialUrl: url);
+    _dialogOpen = false;
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkShared();
     // Al volver a la app se revisa otra vez (como máximo cada 30 minutos).
     if (state == AppLifecycleState.resumed && DateTime.now().difference(_lastCheck) > const Duration(minutes: 30)) {
       _checkUpdates();
