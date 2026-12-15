@@ -22,7 +22,7 @@ Future<void> showDownloadSheet(BuildContext context, {String? initialUrl}) {
   );
 }
 
-enum _Step { input, loading, ready, downloading, saving, done, error }
+enum _Step { input, loading, results, ready, downloading, saving, done, error }
 
 class _DownloadSheet extends ConsumerStatefulWidget {
   const _DownloadSheet({this.initialUrl});
@@ -39,6 +39,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   final _artist = TextEditingController();
   _Step _step = _Step.input;
   VideoMeta? _meta;
+  List<VideoMeta> _results = const [];
   double _progress = 0;
   String _error = '';
   bool _cancel = false;
@@ -71,8 +72,13 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
     }
   }
 
+  /// Si escribiste un enlace, lo abre; si escribiste un nombre, busca.
   Future<void> _lookup() async {
-    final url = YoutubeDownloader.extractUrl(_url.text.trim()) ?? _url.text.trim();
+    final text = _url.text.trim();
+    if (text.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    final url = YoutubeDownloader.extractUrl(text);
+    if (url == null) return _search(text);
     if (!YoutubeDownloader.isYoutube(url)) {
       setState(() {
         _step = _Step.error;
@@ -98,6 +104,41 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
         });
       }
     }
+  }
+
+  Future<void> _search(String query) async {
+    setState(() => _step = _Step.loading);
+    try {
+      final r = await _downloader.search(query);
+      if (!mounted) return;
+      if (r.isEmpty) {
+        setState(() {
+          _step = _Step.error;
+          _error = 'No encontré nada con "$query". Prueba con el artista y el nombre.';
+        });
+        return;
+      }
+      setState(() {
+        _results = r;
+        _step = _Step.results;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _step = _Step.error;
+          _error = 'No se pudo buscar. Revisa tu conexión e inténtalo otra vez.';
+        });
+      }
+    }
+  }
+
+  void _pick(VideoMeta m) {
+    _title.text = m.title;
+    _artist.text = m.artist;
+    setState(() {
+      _meta = m;
+      _step = _Step.ready;
+    });
   }
 
   Future<void> _download() async {
@@ -173,9 +214,10 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
         return [
           TextField(
             controller: _url,
-            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.search,
             decoration: InputDecoration(
-              hintText: 'Pega el enlace de YouTube',
+              hintText: 'Nombre de la canción o enlace',
+              prefixIcon: const Icon(Icons.search),
               suffixIcon: IconButton(tooltip: 'Pegar', icon: const Icon(Icons.content_paste), onPressed: _paste),
             ),
             onSubmitted: (_) => _lookup(),
@@ -185,15 +227,50 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
             Text(_error, style: const TextStyle(color: Color(0xFFFF8A5B), height: 1.4)),
           ],
           const SizedBox(height: 14),
-          FilledButton(onPressed: _lookup, style: FilledButton.styleFrom(minimumSize: const Size(0, 48)), child: const Text('Buscar')),
+          FilledButton.icon(onPressed: _lookup, icon: const Icon(Icons.search), label: const Text('Buscar'), style: FilledButton.styleFrom(minimumSize: const Size(0, 48))),
         ];
       case _Step.loading:
         return [
           const SizedBox(height: 20),
           Center(child: CircularProgressIndicator(color: c.accent)),
           const SizedBox(height: 12),
-          Center(child: Text('Leyendo el video…', style: TextStyle(color: c.muted))),
+          Center(child: Text('Buscando…', style: TextStyle(color: c.muted))),
           const SizedBox(height: 20),
+        ];
+      case _Step.results:
+        return [
+          Row(children: [
+            Expanded(
+              child: Text('Resultados para "${_url.text.trim()}"',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted)),
+            ),
+            TextButton(onPressed: () => setState(() => _step = _Step.input), child: const Text('Otra búsqueda')),
+          ]),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.55),
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: _results.length,
+              itemBuilder: (_, i) {
+                final m = _results[i];
+                return ListTile(
+                  contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                  onTap: () => _pick(m),
+                  leading: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.network(m.thumbnailUrl, width: 72, height: 48, fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) =>
+                            Container(width: 72, height: 48, color: c.surface, child: Icon(Icons.music_note, color: c.muted))),
+                  ),
+                  title: Text(m.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: c.text, fontWeight: FontWeight.w600, fontSize: 14)),
+                  subtitle: Text('${m.channel} · ${formatDuration(m.duration!)}',
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 12)),
+                  trailing: Icon(Icons.download_rounded, color: c.accent),
+                );
+              },
+            ),
+          ),
         ];
       case _Step.ready:
         final m = _meta!;
@@ -221,6 +298,8 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
             label: const Text('Descargar'),
             style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
           ),
+          if (_results.isNotEmpty)
+            TextButton(onPressed: () => setState(() => _step = _Step.results), child: const Text('Volver a los resultados')),
         ];
       case _Step.downloading:
       case _Step.saving:
@@ -260,6 +339,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
               _step = _Step.input;
               _url.clear();
               _meta = null;
+              _results = const [];
             }),
             child: const Text('Descargar otra'),
           ),

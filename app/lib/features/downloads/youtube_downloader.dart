@@ -12,6 +12,7 @@ class VideoMeta {
     required this.artist,
     required this.duration,
     required this.thumbnailUrl,
+    this.channel = '',
   });
 
   final String id;
@@ -19,6 +20,21 @@ class VideoMeta {
   final String artist;
   final Duration? duration;
   final String thumbnailUrl;
+
+  /// Canal de YouTube, para mostrar en los resultados de búsqueda.
+  final String channel;
+
+  static VideoMeta fromVideo(Video v) {
+    final (artist, title) = YoutubeDownloader.splitArtistTitle(v.title, v.author);
+    return VideoMeta(
+      id: v.id.value,
+      title: title,
+      artist: artist,
+      duration: v.duration,
+      thumbnailUrl: v.thumbnails.mediumResUrl,
+      channel: v.author,
+    );
+  }
 }
 
 class DownloadCancelled implements Exception {}
@@ -43,15 +59,22 @@ class YoutubeDownloader {
   Future<VideoMeta> info(String url) async {
     final yt = YoutubeExplode();
     try {
-      final v = await yt.videos.get(VideoId(url));
-      final (artist, title) = splitArtistTitle(v.title, v.author);
-      return VideoMeta(
-        id: v.id.value,
-        title: title,
-        artist: artist,
-        duration: v.duration,
-        thumbnailUrl: v.thumbnails.highResUrl,
-      );
+      return VideoMeta.fromVideo(await yt.videos.get(VideoId(url)));
+    } finally {
+      yt.close();
+    }
+  }
+
+  /// Busca canciones por nombre. Quita transmisiones en vivo y videos de más de 20 minutos.
+  Future<List<VideoMeta>> search(String query) async {
+    final yt = YoutubeExplode();
+    try {
+      final results = await yt.search.search(query);
+      return results
+          .where((v) => v.duration != null && v.duration! > Duration.zero && v.duration! <= const Duration(minutes: 20))
+          .take(15)
+          .map(VideoMeta.fromVideo)
+          .toList();
     } finally {
       yt.close();
     }
