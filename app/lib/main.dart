@@ -47,6 +47,7 @@ Future<void> main() async {
   await JustAudioEngine.configureSession(
     onBecomingNoisy: player.autoResume.onDisconnected,
     onHeadsetConnected: player.autoResume.onConnected,
+    onInterruption: player.autoResume.onInterruption,
   );
 
   runApp(ProviderScope(

@@ -59,6 +59,9 @@ abstract class AudioEngine {
   Future<void> setEqualizerEnabled(bool enabled);
   Future<void> setBandGain(int band, double gainDb);
 
+  /// Volumen de la reproducción (0 a 1). Se usa para bajar la música mientras habla el GPS.
+  Future<void> setVolume(double volume);
+
   /// Volumen extra por encima del máximo normal, en decibeles (0 = apagado).
   Future<void> setLoudness(double gainDb);
 

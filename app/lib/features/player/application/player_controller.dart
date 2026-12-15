@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart' show AudioInterruptionType;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -265,12 +266,69 @@ class EqualizerController extends ChangeNotifier {
 /// Si la música se pausó porque se desconectó el casco, audífono o carro,
 /// la retoma al volver a conectarse (dentro de 30 minutos). Nunca arranca sola de la nada.
 class AutoResume extends ChangeNotifier {
-  AutoResume(this._handler, this._prefs) {
+  AutoResume(this._handler, this._engine, this._prefs) {
     enabled = _prefs.getBool('auto_resume') ?? true;
   }
 
   final OndaAudioHandler _handler;
+  final AudioEngine _engine;
   final SharedPreferences _prefs;
+  bool _pausedByInterruption = false;
+  bool _ducked = false;
+
+  /// Llamadas, GPS, asistente de voz, el carro u otra app que toma el audio.
+  void onInterruption(bool begin, AudioInterruptionType type) {
+    final playing = _handler.playbackState.value.playing;
+    if (begin) {
+      switch (type) {
+        case AudioInterruptionType.duck:
+          // El GPS habla: solo se baja el volumen, no se pausa.
+          _ducked = true;
+          unawaited(_engine.setVolume(0.3));
+        case AudioInterruptionType.pause:
+          // Llamada o asistente: se pausa y se retoma al terminar.
+          if (playing) {
+            _pausedByInterruption = true;
+            _handler.nextPauseReason = 'llamada, asistente o aviso del carro (se retomará)';
+            unawaited(_handler.pause());
+          }
+        case AudioInterruptionType.unknown:
+          if (!playing) return;
+          if (_handler.inExternalGuard) {
+            // Recién conectado al carro: suele ser un pitido o el sistema del carro.
+            // Se pausa un instante y se recupera el audio.
+            diag.add('El carro tomó el audio al conectarse: se recupera en 1,5 s');
+            _handler.nextPauseReason = 'el carro tomó el audio al conectarse';
+            unawaited(_handler.pause());
+            Future.delayed(const Duration(milliseconds: 1500), () {
+              if (!_handler.playbackState.value.playing) unawaited(_handler.play());
+            });
+          } else {
+            // Otra app empezó a sonar (YouTube, otro reproductor): se respeta, como Spotify.
+            _handler.nextPauseReason = 'otra app empezó a sonar';
+            unawaited(_handler.pause());
+          }
+      }
+    } else {
+      switch (type) {
+        case AudioInterruptionType.duck:
+          if (_ducked) unawaited(_engine.setVolume(1.0));
+          _ducked = false;
+        case AudioInterruptionType.pause:
+          if (_pausedByInterruption) {
+            _pausedByInterruption = false;
+            Future.delayed(const Duration(milliseconds: 600), () {
+              if (!_handler.playbackState.value.playing) {
+                diag.add('Terminó la llamada o el aviso: la música sigue');
+                unawaited(_handler.play());
+              }
+            });
+          }
+        case AudioInterruptionType.unknown:
+          break;
+      }
+    }
+  }
   late bool enabled;
   DateTime? _pausedByDisconnect;
   static const window = Duration(minutes: 30);
@@ -291,21 +349,25 @@ class AutoResume extends ChangeNotifier {
     _handler.nextPauseReason = 'se desconectó el audio';
     unawaited(_handler.pause());
     if (!wasPlaying || !enabled) return;
-    Future.delayed(const Duration(milliseconds: 2500), () async {
-      try {
-        final r = await _system.invokeMapMethod<String, dynamic>('externalOutput');
-        if (r?['connected'] == true && !_handler.playbackState.value.playing) {
-          diag.add('Era un parpadeo: ${r?['names'] ?? 'el dispositivo'} sigue conectado. Se retoma.');
-          _pausedByDisconnect = null;
-          unawaited(_handler.play());
-        }
-      } catch (_) {}
-    });
+    // Se revisa a los 1,5 s, 3 s y 5 s: algunos carros tardan en volver a enrutar el audio.
+    for (final ms in const [1500, 3000, 5000]) {
+      Future.delayed(Duration(milliseconds: ms), () async {
+        if (_pausedByDisconnect == null || _handler.playbackState.value.playing) return;
+        try {
+          final r = await _system.invokeMapMethod<String, dynamic>('externalOutput');
+          if (r?['connected'] == true && _pausedByDisconnect != null && !_handler.playbackState.value.playing) {
+            diag.add('Era un parpadeo: ${r?['names'] ?? 'el dispositivo'} sigue conectado. Se retoma.');
+            _pausedByDisconnect = null;
+            unawaited(_handler.play());
+          }
+        } catch (_) {}
+      });
+    }
   }
 
   void onConnected() {
-    // Al conectarse el carro o el casco, sus órdenes automáticas de pausa se ignoran 6 s.
-    _handler.guardExternalPause(const Duration(seconds: 6));
+    // Al conectarse el carro o el casco, sus órdenes automáticas de pausa se ignoran 10 s.
+    _handler.guardExternalPause(const Duration(seconds: 10));
     final when = _pausedByDisconnect;
     if (!enabled || when == null || DateTime.now().difference(when) > window) return;
     _pausedByDisconnect = null;
@@ -324,7 +386,7 @@ class PlayerController {
   PlayerController(this.handler, this._engine, SharedPreferences prefs)
       : sleep = SleepTimer(handler, _engine),
         equalizer = EqualizerController(_engine, prefs),
-        autoResume = AutoResume(handler, prefs) {
+        autoResume = AutoResume(handler, _engine, prefs) {
     // El widget de inicio se actualiza cuando cambia la canción o play/pausa.
     handler.mediaItem.listen((_) => _syncWidget());
     handler.playbackState.listen((_) => _syncWidget());

@@ -139,9 +139,28 @@ class OndaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     if (until.isAfter(_ignoreExternalPauseUntil)) _ignoreExternalPauseUntil = until;
   }
 
+  bool get inExternalGuard => DateTime.now().isBefore(_ignoreExternalPauseUntil);
+
+  /// Si la persona toca pausa dos veces seguidas, la segunda sí cuenta.
+  DateTime? _lastIgnoredPause;
+
+  bool _shouldIgnoreExternal(String what) {
+    if (!_engine.playing || !inExternalGuard) return false;
+    final now = DateTime.now();
+    final last = _lastIgnoredPause;
+    if (last != null && now.difference(last) < const Duration(seconds: 2)) {
+      diag.add('$what repetido: se tomó como un toque real');
+      _lastIgnoredPause = null;
+      return false;
+    }
+    _lastIgnoredPause = now;
+    diag.add('Se ignoró: $what automático del carro/audífono (recién conectado o recién empezó)');
+    return true;
+  }
+
   @override
   Future<void> play() {
-    guardExternalPause(const Duration(seconds: 3));
+    guardExternalPause(const Duration(seconds: 4));
     return _engine.play();
   }
 
@@ -150,10 +169,7 @@ class OndaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     final external = nextPauseReason == null;
     final reason = nextPauseReason ?? 'botón del carro, audífono o notificación';
     nextPauseReason = null;
-    if (external && _engine.playing && DateTime.now().isBefore(_ignoreExternalPauseUntil)) {
-      diag.add('Se ignoró una pausa automática del carro/audífono (recién conectado o recién empezó a sonar)');
-      return;
-    }
+    if (external && _shouldIgnoreExternal('pausa')) return;
     if (_engine.playing) diag.add('Pausa: $reason');
     await _engine.pause();
     await _savePosition();
@@ -161,6 +177,8 @@ class OndaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> stop() async {
+    // Algunos radios mandan "detener" al conectarse o al cambiar de emisora.
+    if (_shouldIgnoreExternal('detener')) return;
     diag.add('Detenido (botón detener)');
     await _engine.pause();
     await _savePosition();

@@ -12,6 +12,9 @@ import '../domain/playback_mode.dart';
 class JustAudioEngine implements AudioEngine {
   JustAudioEngine() {
     _player = AudioPlayer(
+      // Las interrupciones (llamadas, GPS, carro, desconexiones) las maneja la app,
+      // no la librería: así ninguna pausa se salta las protecciones para el carro.
+      handleInterruptions: false,
       audioPipeline: AudioPipeline(androidAudioEffects: [_loudness, _eq]),
     );
     _player.playbackEventStream.listen(
@@ -32,6 +35,7 @@ class JustAudioEngine implements AudioEngine {
   static Future<void> configureSession({
     required void Function() onBecomingNoisy,
     required void Function() onHeadsetConnected,
+    required void Function(bool begin, AudioInterruptionType type) onInterruption,
   }) async {
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
@@ -46,6 +50,7 @@ class JustAudioEngine implements AudioEngine {
         AudioInterruptionType.unknown => 'otra app o el carro tomó el audio',
       };
       diag.add(e.begin ? 'Interrupción: $que' : 'Fin de la interrupción: $que');
+      onInterruption(e.begin, e.type);
     });
     session.devicesChangedEventStream.listen((event) {
       String names(Set<AudioDevice> ds) => ds.map((d) => '${d.name} (${d.type.name})').join(', ');
@@ -190,6 +195,9 @@ class JustAudioEngine implements AudioEngine {
     if (band < 0 || band >= p.bands.length) return;
     await p.bands[band].setGain(gainDb.clamp(p.minDecibels, p.maxDecibels).toDouble());
   }
+
+  @override
+  Future<void> setVolume(double volume) => _player.setVolume(volume.clamp(0.0, 1.0).toDouble());
 
   @override
   Future<void> setLoudness(double gainDb) async {
