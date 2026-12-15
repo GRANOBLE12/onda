@@ -48,23 +48,20 @@ class ArtistMeta {
 }
 
 /// Módulo de descargas, separado del reproductor. Solo para uso personal.
-/// Si YouTube cambia algo y deja de funcionar, el resto de la app no se ve afectado.
 class YoutubeDownloader {
   static const _system = MethodChannel('onda/system');
 
-  /// Saca el primer enlace de un texto compartido ("Mira esto https://youtu.be/…").
+  /// Saca el primer enlace de un texto compartido.
   static String? extractUrl(String text) => RegExp(r'https?://\S+').firstMatch(text)?.group(0);
 
   static bool isYoutube(String? url) => url != null && VideoId.parseVideoId(url) != null;
 
-  /// Varios "clientes" en cadena: si YouTube bloquea uno, se prueba el siguiente.
-  /// ios, mweb y tvEmbedded son los más estables actualmente para evitar el 403.
+  /// Clientes válidos en tu versión de youtube_explode_dart (sin ios ni tvEmbedded).
   static const _clients = [
-    YoutubeApiClient.ios,
-    YoutubeApiClient.mweb,
-    YoutubeApiClient.tvEmbedded,
-    YoutubeApiClient.android,
+    YoutubeApiClient.androidSdkless,
     YoutubeApiClient.androidVr,
+    YoutubeApiClient.android,
+    YoutubeApiClient.mweb,
   ];
 
   Future<VideoMeta> info(String url) async {
@@ -76,7 +73,7 @@ class YoutubeDownloader {
     }
   }
 
-  /// Busca artistas (canales). Pone primero los canales oficiales de música ("- Topic").
+  /// Busca artistas (canales).
   Future<List<ArtistMeta>> searchArtists(String query) async {
     final yt = YoutubeExplode();
     try {
@@ -95,7 +92,7 @@ class YoutubeDownloader {
     }
   }
 
-  /// Canciones subidas por un artista (las más recientes primero).
+  /// Canciones subidas por un artista.
   Future<List<VideoMeta>> artistSongs(String channelId) async {
     final yt = YoutubeExplode();
     try {
@@ -110,7 +107,7 @@ class YoutubeDownloader {
     }
   }
 
-  /// Busca canciones por nombre. Quita transmisiones en vivo y videos de más de 20 minutos.
+  /// Busca canciones por nombre.
   Future<List<VideoMeta>> search(String query) async {
     final yt = YoutubeExplode();
     try {
@@ -125,8 +122,7 @@ class YoutubeDownloader {
     }
   }
 
-  /// Descarga solo el audio y devuelve el archivo temporal.
-  /// Prueba automáticamente varios clientes de YouTube si alguno devuelve 403.
+  /// Descarga solo el audio con reintento por cliente.
   Future<({File file, String mime, String ext})> download(
     String videoId,
     void Function(double progress) onProgress, {
@@ -145,7 +141,6 @@ class YoutubeDownloader {
         final audios = manifest.audioOnly;
         if (audios.isEmpty) throw Exception('Este video no tiene audio disponible.');
 
-        // M4A primero: lo abre cualquier reproductor y Android lo reconoce como música.
         final mp4 = audios.where((s) => s.container == StreamContainer.mp4);
         final audio = (mp4.isNotEmpty ? mp4 : audios).withHighestBitrate();
         final isMp4 = audio.container == StreamContainer.mp4;
@@ -175,7 +170,6 @@ class YoutubeDownloader {
           rethrow;
         }
         lastError = e;
-        // Continúa con el siguiente cliente
       }
     }
 
@@ -183,7 +177,7 @@ class YoutubeDownloader {
     throw lastError ?? Exception('No se pudo descargar esta canción.');
   }
 
-  /// Guarda el audio en la carpeta Música/Musica del teléfono y devuelve su id en Android.
+  /// Guarda el audio en la carpeta Música del teléfono.
   Future<int> saveToMusic(File file, {required String artist, required String title, required String mime, required String ext}) async {
     final base = artist.isEmpty ? title : '$artist - $title';
     final name = '${base.replaceAll(RegExp(r'[\\/:*?"<>|]'), '').trim()}.$ext';
