@@ -148,6 +148,14 @@ class MainActivity : AudioServiceActivity() {
         "recording", "recorder", "grabacion", "grabaciones", "grabadora", "grabadas",
         "callrec", "call_rec", "call recording", "/call/", "llamada",
         "ringtone", "notification", "alarm", "/sounds/", "tonos", "audiobook", "podcast",
+        "whatsapp chat", "chat de whatsapp",
+    )
+
+    // Nombres de archivo que siempre son notas de voz:
+    // "PTT-20260101-WA0001.opus" (WhatsApp) y "AUDIO-2025-08-18-18-50-12" (chat exportado).
+    private val voiceNoteNames = listOf(
+        Regex("^ptt-\\d{8}", RegexOption.IGNORE_CASE),
+        Regex("audio-\\d{4}-\\d{2}-\\d{2}-\\d{2}-\\d{2}", RegexOption.IGNORE_CASE),
     )
 
     private fun queryTracks(): List<Map<String, Any?>> {
@@ -163,6 +171,7 @@ class MainActivity : AudioServiceActivity() {
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.DISPLAY_NAME,
             pathColumn,
         )
         // Solo música de más de 30 segundos, en formatos de música y sin tonos ni alarmas.
@@ -183,6 +192,7 @@ class MainActivity : AudioServiceActivity() {
         contentResolver.query(uri, projection, selection, musicMimeTypes.toTypedArray(),
             "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC")?.use { c ->
             val iPath = c.getColumnIndexOrThrow(pathColumn)
+            val iName = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
             val iId = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val iTitle = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val iArtist = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
@@ -193,6 +203,8 @@ class MainActivity : AudioServiceActivity() {
             while (c.moveToNext()) {
                 val path = "/" + (c.getString(iPath) ?: "").lowercase()
                 if (excludedPathParts.any { path.contains(it) }) continue
+                val fileName = c.getString(iName) ?: ""
+                if (voiceNoteNames.any { it.containsMatchIn(fileName) }) continue
                 val id = c.getLong(iId)
                 val raw = c.getString(iPath) ?: ""
                 val folder = if (usesRelativePath) raw.trimEnd('/') else raw.substringBeforeLast('/', "").substringAfter("/0/")

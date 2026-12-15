@@ -381,6 +381,10 @@ class FoldersScreen extends ConsumerWidget {
 
   static String nameOf(String folder) {
     final f = folder.toLowerCase();
+    if (f.contains('whatsapp chat')) {
+      final parts = folder.split('/').where((p) => p.isNotEmpty).toList();
+      return parts.isEmpty ? 'Chat exportado de WhatsApp' : parts.last;
+    }
     if (f.contains('whatsapp')) return 'WhatsApp (música compartida)';
     if (f.contains('telegram')) return 'Telegram';
     if (folder.isEmpty) return 'Memoria principal';

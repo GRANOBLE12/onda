@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/palette.dart';
 import '../../core/providers.dart';
 import '../../features/library/domain/track.dart';
+import '../sound_screen.dart';
 
 /// Menú al mantener presionada una canción.
 Future<void> showTrackActions(BuildContext context, WidgetRef ref, Track track) {
@@ -34,6 +35,25 @@ Future<void> showTrackActions(BuildContext context, WidgetRef ref, Track track) 
               onTap: () {
                 Navigator.pop(ctx);
                 editTrackInfo(context, ref, track);
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.folder_off_outlined, color: c.accent),
+              title: const Text('Ocultar esta carpeta'),
+              subtitle: Text(FoldersScreen.nameOf(track.folder),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted)),
+              onTap: () async {
+                Navigator.pop(ctx);
+                await ref.read(libraryProvider.notifier).setFolderVisible(track.folder, false);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text('Carpeta oculta: ${FoldersScreen.nameOf(track.folder)}'),
+                    action: SnackBarAction(
+                      label: 'Deshacer',
+                      onPressed: () => ref.read(libraryProvider.notifier).setFolderVisible(track.folder, true),
+                    ),
+                  ));
+                }
               },
             ),
             ListTile(
