@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: onda-resolver
+    runtime: docker
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    plan: free
+    healthCheckPath: /
+    # ONDA_SHARED_KEY es opcional: si se configura acá (Render -> Environment)
+    # hay que poner el mismo valor en app/lib/features/downloads/backend_resolver.dart.
+    # Sin ella el servicio queda abierto (protegido solo por tener una URL no listada).

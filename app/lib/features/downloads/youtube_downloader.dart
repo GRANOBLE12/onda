@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
+import 'backend_resolver.dart';
+
 String _fixUrl(String? raw) {
   if (raw == null || raw.isEmpty) return '';
   final u = raw.trim();
@@ -130,6 +132,23 @@ class YoutubeDownloader {
     void Function(double progress) onProgress, {
     required bool Function() cancelled,
   }) async {
+    try {
+      return await _downloadConExplode(videoId, onProgress, cancelled: cancelled);
+    } on DownloadCancelled {
+      rethrow;
+    } catch (e) {
+      // androidSdkless/androidVr no pudieron (típicamente VideoUnplayableException
+      // por bloqueo de bot-check de YouTube). Último recurso: pedirle a nuestro
+      // propio servidor (yt-dlp en Render) que resuelva la URL directa.
+      return await _downloadConBackend(videoId, onProgress, cancelled: cancelled, errorOriginal: e);
+    }
+  }
+
+  Future<({File file, String mime, String ext})> _downloadConExplode(
+    String videoId,
+    void Function(double progress) onProgress, {
+    required bool Function() cancelled,
+  }) async {
     final yt = YoutubeExplode();
     File? file;
     try {
@@ -150,13 +169,7 @@ class YoutubeDownloader {
       }
 
       final isMp4 = audio.container == StreamContainer.mp4;
-
-      String? dir = await _system.invokeMethod<String>('tempDir');
-      if (dir == null || dir.trim().isEmpty) {
-        dir = Directory.systemTemp.path;
-      }
-
-      file = File('$dir/$videoId.${isMp4 ? 'm4a' : 'webm'}');
+      file = await _nuevoArchivoTemporal(videoId, isMp4 ? 'm4a' : 'webm');
       final sink = file.openWrite();
       final total = audio.size.totalBytes;
       var received = 0;
@@ -177,6 +190,67 @@ class YoutubeDownloader {
       rethrow;
     } finally {
       yt.close();
+    }
+  }
+
+  Future<File> _nuevoArchivoTemporal(String videoId, String ext) async {
+    String? dir = await _system.invokeMethod<String>('tempDir');
+    if (dir == null || dir.trim().isEmpty) {
+      dir = Directory.systemTemp.path;
+    }
+    return File('$dir/$videoId.$ext');
+  }
+
+  static const _extensionPorMime = {
+    'audio/mp4': 'm4a',
+    'audio/webm': 'webm',
+    'audio/mpeg': 'mp3',
+    'audio/ogg': 'opus',
+    'audio/3gpp': '3gp',
+  };
+
+  Future<({File file, String mime, String ext})> _downloadConBackend(
+    String videoId,
+    void Function(double progress) onProgress, {
+    required bool Function() cancelled,
+    required Object errorOriginal,
+  }) async {
+    final resultado = await BackendResolver.resolve(videoId);
+    if (!resultado.ok || resultado.url == null) {
+      throw Exception('No se pudo descargar: ${resultado.error ?? errorOriginal}');
+    }
+
+    final mime = resultado.mime ?? 'audio/mp4';
+    final ext = _extensionPorMime[mime] ?? 'm4a';
+    final file = await _nuevoArchivoTemporal(videoId, ext);
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final req = await client.getUrl(Uri.parse(resultado.url!));
+      final res = await req.close();
+      if (res.statusCode != 200) {
+        throw Exception('El servidor de YouTube respondió ${res.statusCode} al descargar el audio.');
+      }
+      final total = res.contentLength;
+      var received = 0;
+      final sink = file.openWrite();
+      try {
+        await for (final chunk in res) {
+          if (cancelled()) throw DownloadCancelled();
+          sink.add(chunk);
+          received += chunk.length;
+          if (total > 0) onProgress(received / total);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      return (file: file, mime: mime, ext: ext);
+    } catch (e) {
+      if (await file.exists()) await file.delete();
+      rethrow;
+    } finally {
+      client.close(force: true);
     }
   }
 
