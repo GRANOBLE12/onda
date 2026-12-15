@@ -14,6 +14,15 @@ import 'widgets/update_dialog.dart';
 class SoundScreen extends ConsumerWidget {
   const SoundScreen({super.key});
 
+  void _open(BuildContext context, String title, Widget child) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [child]),
+      ),
+    ));
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.onda;
@@ -22,105 +31,52 @@ class SoundScreen extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
       children: [
-        Text('Sonido', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: c.text)),
+        Text('Ajustes', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: c.text)),
         const SizedBox(height: 16),
         _Card(child: _EqualizerPanel(eq: player.equalizer)),
-        const SizedBox(height: 14),
-        _Card(child: _PowerPanel(eq: player.equalizer)),
-        const SizedBox(height: 14),
-        _Card(child: _SleepPanel(timer: player.sleep)),
-        const SizedBox(height: 14),
-        _Card(child: _BackgroundPanel(autoResume: player.autoResume)),
-        const SizedBox(height: 14),
-        _Card(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
+        _Group(title: 'Reproducción', rows: [
+          _Row(
+            icon: Icons.volume_up_outlined,
+            title: 'Volumen extra y bajos',
+            onTap: () => _open(context, 'Volumen extra y bajos', _Card(child: _PowerPanel(eq: player.equalizer))),
+          ),
+          _Row(
+            icon: Icons.bedtime_outlined,
+            title: 'Temporizador',
+            onTap: () => _open(context, 'Temporizador', _Card(child: _SleepPanel(timer: player.sleep))),
+          ),
+          _Row(
+            icon: Icons.bluetooth_audio,
+            title: 'Bluetooth, carro y batería',
+            onTap: () => _open(context, 'Bluetooth, carro y batería', _Card(child: _BackgroundPanel(autoResume: player.autoResume))),
+          ),
+        ]),
+        _Group(title: 'Biblioteca', rows: [
+          _Row(icon: Icons.download_rounded, title: 'Descargar música', onTap: () => showDownloadSheet(context)),
+          _Row(
+            icon: Icons.folder_outlined,
+            title: 'Carpetas de música',
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FoldersScreen())),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    _Title(icon: Icons.folder_outlined, text: 'Carpetas de música'),
-                    const SizedBox(height: 4),
-                    Text('Elige qué carpetas aparecen en tu biblioteca.', style: TextStyle(fontSize: 13, color: c.muted)),
-                  ]),
-                ),
-                Icon(Icons.chevron_right, color: c.muted),
-              ]),
-            ),
           ),
-        ),
-        const SizedBox(height: 14),
-        _Card(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => showDownloadSheet(context),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    _Title(icon: Icons.download_rounded, text: 'Descargar música'),
-                    const SizedBox(height: 4),
-                    Text('Busca una canción por nombre y guárdala en tu biblioteca.',
-                        style: TextStyle(fontSize: 13, color: c.muted)),
-                  ]),
-                ),
-                Icon(Icons.chevron_right, color: c.muted),
-              ]),
-            ),
+        ]),
+        _Group(title: 'App', rows: [
+          _Row(
+            icon: Icons.palette_outlined,
+            title: 'Apariencia',
+            value: theme == OndaThemeId.lima ? 'Lima' : 'Formal',
+            onTap: () => ref.read(themeProvider.notifier).set(theme == OndaThemeId.lima ? OndaThemeId.formal : OndaThemeId.lima),
           ),
-        ),
-        const SizedBox(height: 14),
-        _Card(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _Title(icon: Icons.palette_outlined, text: 'Apariencia'),
-            const SizedBox(height: 12),
-            SegmentedButton<OndaThemeId>(
-              segments: const [
-                ButtonSegment(value: OndaThemeId.lima, label: Text('Lima')),
-                ButtonSegment(value: OndaThemeId.formal, label: Text('Formal')),
-              ],
-              selected: {theme},
-              showSelectedIcon: false,
-              onSelectionChanged: (s) => ref.read(themeProvider.notifier).set(s.first),
-              style: SegmentedButton.styleFrom(
-                selectedBackgroundColor: c.accent,
-                selectedForegroundColor: c.onAccent,
-                foregroundColor: c.text,
-                side: BorderSide(color: c.line),
-                minimumSize: const Size(0, 48),
-              ),
-            ),
-          ]),
-        ),
-        const SizedBox(height: 14),
-        _Card(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
+          _Row(
+            icon: Icons.system_update_outlined,
+            title: 'Actualizaciones',
+            onTap: () => _open(context, 'Actualizaciones', const _UpdatesCard()),
+          ),
+          _Row(
+            icon: Icons.manage_search,
+            title: 'Diagnóstico',
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DiagnosticsScreen())),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    _Title(icon: Icons.manage_search, text: 'Diagnóstico'),
-                    const SizedBox(height: 4),
-                    Text('Por qué se pausó la música (carro, llamadas, Bluetooth…).',
-                        style: TextStyle(fontSize: 13, color: c.muted)),
-                  ]),
-                ),
-                Icon(Icons.chevron_right, color: c.muted),
-              ]),
-            ),
           ),
-        ),
-        const SizedBox(height: 14),
-        const _UpdatesCard(),
-        const SizedBox(height: 14),
-        Text('Funciona con audífonos, parlantes y carros Bluetooth, y con Android Auto.',
-            style: TextStyle(fontSize: 13, color: c.muted)),
+        ]),
         const SizedBox(height: 40),
         Center(
           child: Text('Propiedad de Andrés Granoble',
@@ -128,6 +84,68 @@ class SoundScreen extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
       ],
+    );
+  }
+}
+
+/// Grupo de opciones con título pequeño, como los ajustes del teléfono.
+class _Group extends StatelessWidget {
+  const _Group({required this.title, required this.rows});
+  final String title;
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.onda;
+    return Padding(
+      padding: const EdgeInsets.only(top: 22),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 6, bottom: 8),
+          child: Text(title.toUpperCase(),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.1, color: c.muted)),
+        ),
+        Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: c.line)),
+          child: Column(children: [
+            for (var i = 0; i < rows.length; i++) ...[
+              if (i > 0) Divider(height: 1, indent: 56, color: c.line),
+              rows[i],
+            ],
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row({required this.icon, required this.title, required this.onTap, this.value});
+  final IconData icon;
+  final String title;
+  final String? value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.onda;
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(children: [
+            Icon(icon, size: 22, color: c.accent),
+            const SizedBox(width: 18),
+            Expanded(child: Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: c.text))),
+            if (value != null) Text(value!, style: TextStyle(fontSize: 14, color: c.muted)),
+            const SizedBox(width: 6),
+            Icon(Icons.chevron_right, color: c.muted),
+          ]),
+        ),
+      ),
     );
   }
 }

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../core/diagnostics.dart';
 import '../core/palette.dart';
 import '../core/providers.dart';
 import '../features/downloads/youtube_downloader.dart';
@@ -15,14 +16,17 @@ Future<void> showDownloadSheet(BuildContext context, {String? initialUrl}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: _DownloadSheet(initialUrl: initialUrl),
+    useSafeArea: true,
+    // Se usa el contexto de la ventana (no el de afuera) para que suba con el teclado.
+    builder: (sheetContext) => AnimatedPadding(
+      duration: const Duration(milliseconds: 150),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheetContext).bottom),
+      child: SingleChildScrollView(child: _DownloadSheet(initialUrl: initialUrl)),
     ),
   );
 }
 
-enum _Step { input, loading, results, ready, downloading, saving, done, error }
+enum _Step { input, loading, artists, results, ready, downloading, saving, done, error }
 
 class _DownloadSheet extends ConsumerStatefulWidget {
   const _DownloadSheet({this.initialUrl});
@@ -40,6 +44,9 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
   _Step _step = _Step.input;
   VideoMeta? _meta;
   List<VideoMeta> _results = const [];
+  List<ArtistMeta> _artists = const [];
+  bool _byArtist = false;
+  String _resultsTitle = '';
   double _progress = 0;
   String _error = '';
   bool _cancel = false;
@@ -78,7 +85,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
     if (text.isEmpty) return;
     FocusScope.of(context).unfocus();
     final url = YoutubeDownloader.extractUrl(text);
-    if (url == null) return _search(text);
+    if (url == null) return _byArtist ? _searchArtists(text) : _search(text);
     if (!YoutubeDownloader.isYoutube(url)) {
       setState(() {
         _step = _Step.error;
@@ -96,13 +103,53 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
         _meta = meta;
         _step = _Step.ready;
       });
-    } catch (_) {
-      if (mounted) {
+    } catch (e) {
+      if (mounted) _fail('No se pudo leer el video. Revisa el enlace o tu conexión.', e);
+    }
+  }
+
+  void _fail(String message, Object error) {
+    diag.add('Descarga: $error');
+    final detail = error.toString().split('\n').first;
+    setState(() {
+      _step = _Step.error;
+      _error = '$message\n\nDetalle: ${detail.length > 160 ? '${detail.substring(0, 160)}…' : detail}';
+    });
+  }
+
+  Future<void> _searchArtists(String query) async {
+    setState(() => _step = _Step.loading);
+    try {
+      final r = await _downloader.searchArtists(query);
+      if (!mounted) return;
+      if (r.isEmpty) {
         setState(() {
           _step = _Step.error;
-          _error = 'No se pudo leer el video. Revisa el enlace o tu conexión.';
+          _error = 'No encontré artistas con "$query".';
         });
+        return;
       }
+      setState(() {
+        _artists = r;
+        _step = _Step.artists;
+      });
+    } catch (e) {
+      if (mounted) _fail('No se pudo buscar. Revisa tu conexión e inténtalo otra vez.', e);
+    }
+  }
+
+  Future<void> _openArtist(ArtistMeta a) async {
+    setState(() => _step = _Step.loading);
+    try {
+      final r = await _downloader.artistSongs(a.id);
+      if (!mounted) return;
+      setState(() {
+        _results = r;
+        _resultsTitle = a.name.replaceAll(RegExp(r'\s*-\s*Topic$', caseSensitive: false), '');
+        _step = _Step.results;
+      });
+    } catch (e) {
+      if (mounted) _fail('No se pudieron cargar las canciones de ${a.name}.', e);
     }
   }
 
@@ -110,6 +157,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
     setState(() => _step = _Step.loading);
     try {
       final r = await _downloader.search(query);
+      _resultsTitle = 'Resultados para "$query"';
       if (!mounted) return;
       if (r.isEmpty) {
         setState(() {
@@ -122,13 +170,8 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
         _results = r;
         _step = _Step.results;
       });
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _step = _Step.error;
-          _error = 'No se pudo buscar. Revisa tu conexión e inténtalo otra vez.';
-        });
-      }
+    } catch (e) {
+      if (mounted) _fail('No se pudo buscar. Revisa tu conexión e inténtalo otra vez.', e);
     }
   }
 
@@ -170,13 +213,8 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
       if (mounted) setState(() => _step = _Step.done);
     } on DownloadCancelled {
       if (mounted) Navigator.pop(context);
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _step = _Step.error;
-          _error = 'No se pudo descargar. YouTube a veces cambia cosas: inténtalo más tarde o con otro video.';
-        });
-      }
+    } catch (e) {
+      if (mounted) _fail('No se pudo descargar esta canción.', e);
     }
   }
 
@@ -212,11 +250,27 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
       case _Step.input:
       case _Step.error:
         return [
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('Canciones'), icon: Icon(Icons.music_note_outlined)),
+              ButtonSegment(value: true, label: Text('Artistas'), icon: Icon(Icons.person_outline)),
+            ],
+            selected: {_byArtist},
+            showSelectedIcon: false,
+            onSelectionChanged: (v) => setState(() => _byArtist = v.first),
+            style: SegmentedButton.styleFrom(
+              selectedBackgroundColor: c.accent,
+              selectedForegroundColor: c.onAccent,
+              foregroundColor: c.text,
+              side: BorderSide(color: c.line),
+            ),
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: _url,
             textInputAction: TextInputAction.search,
             decoration: InputDecoration(
-              hintText: 'Nombre de la canción o enlace',
+              hintText: _byArtist ? 'Nombre del artista' : 'Nombre de la canción o enlace',
               prefixIcon: const Icon(Icons.search),
               suffixIcon: IconButton(tooltip: 'Pegar', icon: const Icon(Icons.content_paste), onPressed: _paste),
             ),
@@ -237,14 +291,41 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
           Center(child: Text('Buscando…', style: TextStyle(color: c.muted))),
           const SizedBox(height: 20),
         ];
+      case _Step.artists:
+        return [
+          Row(children: [
+            Expanded(child: Text('Artistas', style: TextStyle(color: c.muted))),
+            TextButton(onPressed: () => setState(() => _step = _Step.input), child: const Text('Otra búsqueda')),
+          ]),
+          for (final a in _artists)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(vertical: 2),
+              onTap: () => _openArtist(a),
+              leading: CircleAvatar(
+                radius: 24,
+                backgroundColor: c.surface,
+                foregroundImage: a.imageUrl.isEmpty ? null : NetworkImage(a.imageUrl),
+                child: Icon(Icons.person, color: c.muted),
+              ),
+              title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: c.text, fontWeight: FontWeight.w600)),
+              subtitle: a.name.toLowerCase().endsWith('- topic')
+                  ? Text('Canal oficial de música', style: TextStyle(color: c.muted, fontSize: 12))
+                  : null,
+              trailing: Icon(Icons.chevron_right, color: c.muted),
+            ),
+        ];
       case _Step.results:
         return [
           Row(children: [
             Expanded(
-              child: Text('Resultados para "${_url.text.trim()}"',
+              child: Text(_resultsTitle,
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted)),
             ),
-            TextButton(onPressed: () => setState(() => _step = _Step.input), child: const Text('Otra búsqueda')),
+            TextButton(
+              onPressed: () => setState(() => _step = _byArtist && _artists.isNotEmpty ? _Step.artists : _Step.input),
+              child: Text(_byArtist && _artists.isNotEmpty ? 'Artistas' : 'Otra búsqueda'),
+            ),
           ]),
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.55),
@@ -264,7 +345,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
                   ),
                   title: Text(m.title, maxLines: 2, overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: c.text, fontWeight: FontWeight.w600, fontSize: 14)),
-                  subtitle: Text('${m.channel} · ${formatDuration(m.duration!)}',
+                  subtitle: Text(m.duration == null ? m.channel : '${m.channel} · ${formatDuration(m.duration!)}',
                       maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 12)),
                   trailing: Icon(Icons.download_rounded, color: c.accent),
                 );
@@ -340,6 +421,7 @@ class _DownloadSheetState extends ConsumerState<_DownloadSheet> {
               _url.clear();
               _meta = null;
               _results = const [];
+              _artists = const [];
             }),
             child: const Text('Descargar otra'),
           ),

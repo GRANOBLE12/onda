@@ -1,7 +1,0 @@
-name: ytprobe
-publish_to: none
-environment:
-  sdk: ^3.5.0
-dependencies:
-  youtube_explode_dart: any
-  logging: any

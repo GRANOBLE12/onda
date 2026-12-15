@@ -39,6 +39,14 @@ class VideoMeta {
 
 class DownloadCancelled implements Exception {}
 
+/// Artista (canal de YouTube) encontrado al buscar.
+class ArtistMeta {
+  const ArtistMeta({required this.id, required this.name, required this.imageUrl});
+  final String id;
+  final String name;
+  final String imageUrl;
+}
+
 /// Módulo de descargas, separado del reproductor. Solo para uso personal.
 /// Si YouTube cambia algo y deja de funcionar, el resto de la app no se ve afectado.
 class YoutubeDownloader {
@@ -60,6 +68,40 @@ class YoutubeDownloader {
     final yt = YoutubeExplode();
     try {
       return VideoMeta.fromVideo(await yt.videos.get(VideoId(url)));
+    } finally {
+      yt.close();
+    }
+  }
+
+  /// Busca artistas (canales). Pone primero los canales oficiales de música ("- Topic").
+  Future<List<ArtistMeta>> searchArtists(String query) async {
+    final yt = YoutubeExplode();
+    try {
+      final r = await yt.search.searchContent(query, filter: TypeFilters.channel);
+      final list = r.whereType<SearchChannel>().map((ch) {
+        final thumbs = ch.thumbnails;
+        var img = thumbs.isEmpty ? '' : thumbs.last.url.toString();
+        if (img.startsWith('//')) img = 'https:$img';
+        return ArtistMeta(id: ch.id.value, name: ch.name, imageUrl: img);
+      }).toList();
+      bool topic(ArtistMeta a) => a.name.toLowerCase().endsWith('- topic');
+      list.sort((a, b) => (topic(b) ? 1 : 0) - (topic(a) ? 1 : 0));
+      return list.take(10).toList();
+    } finally {
+      yt.close();
+    }
+  }
+
+  /// Canciones subidas por un artista (las más recientes primero).
+  Future<List<VideoMeta>> artistSongs(String channelId) async {
+    final yt = YoutubeExplode();
+    try {
+      final videos = await yt.channels.getUploads(ChannelId(channelId)).take(60).toList();
+      return videos
+          .where((v) => v.duration == null || (v.duration! > const Duration(seconds: 60) && v.duration! <= const Duration(minutes: 20)))
+          .take(40)
+          .map(VideoMeta.fromVideo)
+          .toList();
     } finally {
       yt.close();
     }
