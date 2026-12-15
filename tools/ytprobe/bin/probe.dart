@@ -1,7 +1,10 @@
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'package:youtube_explode_dart/solvers.dart';
+import 'package:logging/logging.dart';
 
 Future<void> main() async {
+  Logger.root.level = Level.SEVERE;
+  Logger.root.onRecord.listen((r) => print('LOG ${r.message.split("\n").first}'));
   final solver = await DenoEJSSolver.init();
   final yt = YoutubeExplode(jsSolver: solver);
   final results = await yt.search.search('la bilirubina juan luis guerra');
@@ -38,5 +41,4 @@ Future<void> main() async {
     print('Canal: ${c.name} ${c.id} videos=${c.videoCount}');
   }
   yt.close();
-  solver.dispose();
 }
